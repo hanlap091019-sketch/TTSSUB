@@ -16,8 +16,21 @@ import com.subdub.player.databinding.DialogSubtitleSearchBinding
 import com.subdub.player.databinding.ItemSubtitleResultBinding
 import com.subdub.player.model.SubtitleResult
 import com.subdub.player.subtitle.ParsedMediaQuery
+import com.subdub.player.subtitle.SrtParser
 import com.subdub.player.subtitle.SubtitleRepository
 import kotlinx.coroutines.launch
+
+/**
+ * Holds last search inputs and results across dialog open/close cycles
+ * so the user never has to retype after a failed subtitle download.
+ */
+data class SubtitleSearchState(
+    var query: String = "",
+    var seasonText: String = "",
+    var episodeText: String = "",
+    var results: List<SubtitleResult> = emptyList(),
+    var statusText: String = ""
+)
 
 class SubtitleSearchDialog(
     context: Context,
@@ -25,14 +38,18 @@ class SubtitleSearchDialog(
     private val prefs: PrefsManager,
     private val repository: SubtitleRepository,
     private val initialParsed: ParsedMediaQuery,
-    private val onPickSubtitle: (SubtitleResult) -> Unit,
+    private val searchState: SubtitleSearchState,
+    private val onSubtitleLoaded: (rawText: String, label: String) -> Unit,
     private val onRequestTranslate: () -> Unit
 ) : Dialog(context) {
 
     private lateinit var binding: DialogSubtitleSearchBinding
+    private var isDownloading = false
+
     private val adapter = ResultsAdapter { result ->
-        onPickSubtitle(result)
-        dismiss()
+        if (!isDownloading) {
+            downloadAndValidate(result)
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -43,7 +60,7 @@ class SubtitleSearchDialog(
         window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             setLayout(
-                (context.resources.displayMetrics.widthPixels * 0.82f).toInt().coerceIn(360, 760),
+                (context.resources.displayMetrics.widthPixels * 0.84f).toInt().coerceIn(360, 780),
                 WindowManager.LayoutParams.WRAP_CONTENT
             )
         }
@@ -51,30 +68,52 @@ class SubtitleSearchDialog(
         binding.rvResults.layoutManager = LinearLayoutManager(context)
         binding.rvResults.adapter = adapter
 
-        if (initialParsed.isReliable) {
-            binding.etSearchQuery.setText(initialParsed.title)
-        }
-        initialParsed.season?.let { binding.etSeason.setText(it.toString()) }
-        initialParsed.episode?.let { binding.etEpisode.setText(it.toString()) }
+        // Restore previous search state if present; otherwise prefill from reliable parsed title
+        if (searchState.query.isNotBlank() || searchState.results.isNotEmpty()) {
+            binding.etSearchQuery.setText(searchState.query)
+            binding.etSeason.setText(searchState.seasonText)
+            binding.etEpisode.setText(searchState.episodeText)
+            adapter.submit(searchState.results)
+            binding.tvSearchStatus.text = searchState.statusText.ifBlank {
+                "Kết quả tìm trước đó (${searchState.results.size} phụ đề):"
+            }
+        } else {
+            if (initialParsed.isReliable) {
+                binding.etSearchQuery.setText(initialParsed.title)
+            }
+            initialParsed.season?.let { binding.etSeason.setText(it.toString()) }
+            initialParsed.episode?.let { binding.etEpisode.setText(it.toString()) }
 
-        binding.btnCloseSearch.setOnClickListener { dismiss() }
+            if (initialParsed.isReliable && initialParsed.title.isNotBlank()) {
+                performSearch(initialParsed.title, initialParsed.season, initialParsed.episode)
+            } else {
+                updateNoKeyHint()
+            }
+        }
+
+        binding.btnCloseSearch.setOnClickListener {
+            saveInputsToState()
+            dismiss()
+        }
         binding.btnTranslateCurrent.setOnClickListener {
+            saveInputsToState()
             onRequestTranslate()
             dismiss()
         }
         binding.btnDoSearch.setOnClickListener {
+            saveInputsToState()
             performSearch(
                 binding.etSearchQuery.text.toString(),
                 binding.etSeason.text.toString().toIntOrNull(),
                 binding.etEpisode.text.toString().toIntOrNull()
             )
         }
+    }
 
-        if (initialParsed.isReliable && initialParsed.title.isNotBlank()) {
-            performSearch(initialParsed.title, initialParsed.season, initialParsed.episode)
-        } else {
-            updateNoKeyHint()
-        }
+    private fun saveInputsToState() {
+        searchState.query = binding.etSearchQuery.text.toString().trim()
+        searchState.seasonText = binding.etSeason.text.toString().trim()
+        searchState.episodeText = binding.etEpisode.text.toString().trim()
     }
 
     private fun updateNoKeyHint() {
@@ -93,6 +132,8 @@ class SubtitleSearchDialog(
         val q = query.trim()
         if (q.isEmpty()) return
 
+        saveInputsToState()
+
         val seInfo = buildString {
             if (season != null) append(" S$season")
             if (episode != null) append(" E$episode")
@@ -102,12 +143,52 @@ class SubtitleSearchDialog(
         scope.launch {
             val results = repository.search(q, "VI,EN", season = season, episode = episode)
             binding.btnDoSearch.isEnabled = true
+            searchState.results = results
             adapter.submit(results)
-            binding.tvSearchStatus.text = if (results.isEmpty()) {
+            val status = if (results.isEmpty()) {
                 "Không tìm thấy sub cho \"$q$seInfo\". Thử tên tiếng Anh ngắn hơn hoặc bỏ trống S/E."
             } else {
                 "Tìm thấy ${results.size} phụ đề (ưu tiên tiếng Việt & đúng tập):"
             }
+            searchState.statusText = status
+            binding.tvSearchStatus.text = status
+        }
+    }
+
+    /**
+     * Downloads and validates the selected subtitle while keeping the dialog open.
+     * On failure, stays on the list and shows the exact reason so the user can pick another row immediately.
+     */
+    private fun downloadAndValidate(result: SubtitleResult) {
+        isDownloading = true
+        binding.btnDoSearch.isEnabled = false
+        binding.tvSearchStatus.text = "Đang tải [${result.language} • ${result.source}]: ${result.title.take(45)}..."
+
+        scope.launch {
+            val outcome = repository.downloadSubtitleOutcome(result)
+            isDownloading = false
+            binding.btnDoSearch.isEnabled = true
+
+            val rawText = outcome.text
+            if (rawText.isNullOrBlank()) {
+                val err = outcome.error ?: "Không tải được file"
+                val msg = "Lỗi tải: $err — hãy bấm chọn dòng khác bên dưới!"
+                searchState.statusText = msg
+                binding.tvSearchStatus.text = msg
+                return@launch
+            }
+
+            val parsedCues = SrtParser.parse(rawText)
+            if (parsedCues.isEmpty()) {
+                val msg = "File sub này rỗng hoặc sai định dạng — hãy bấm chọn dòng khác bên dưới!"
+                searchState.statusText = msg
+                binding.tvSearchStatus.text = msg
+                return@launch
+            }
+
+            saveInputsToState()
+            onSubtitleLoaded(rawText, "${result.language} - ${result.title}")
+            dismiss()
         }
     }
 

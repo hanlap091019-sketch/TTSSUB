@@ -204,7 +204,11 @@ class SubtitleRepository(
                 val releaseName = obj.get("release_name")?.takeIf { !it.isJsonNull }?.asString ?: "Subtitle"
                 val lang = obj.get("lang")?.takeIf { !it.isJsonNull }?.asString ?: "?"
                 val relUrl = obj.get("url")?.takeIf { !it.isJsonNull }?.asString ?: continue
-                val fullUrl = if (relUrl.startsWith("http")) relUrl else "https://dl.subdl.com$relUrl"
+                val fullUrl = when {
+                    relUrl.startsWith("http://", true) || relUrl.startsWith("https://", true) -> relUrl
+                    relUrl.startsWith("/") -> "https://dl.subdl.com$relUrl"
+                    else -> "https://dl.subdl.com/$relUrl"
+                }
                 out.add(
                     SubtitleResult(
                         id = "subdl_${out.size}_${releaseName.hashCode()}",
@@ -242,7 +246,7 @@ class SubtitleRepository(
         val req = Request.Builder()
             .url(urlBuilder.toString())
             .header("Api-Key", prefs.openSubtitlesApiKey)
-            .header("User-Agent", "SubDubPlayer v1.0.8")
+            .header("User-Agent", "SubDubPlayer v1.0.9")
             .header("Accept", "application/json")
             .build()
 
@@ -280,68 +284,159 @@ class SubtitleRepository(
         }
     }
 
-    suspend fun downloadSubtitleText(result: SubtitleResult): String? =
+    data class DownloadOutcome(
+        val text: String?,
+        val error: String? = null
+    )
+
+    suspend fun downloadSubtitleOutcome(result: SubtitleResult): DownloadOutcome =
         withContext(Dispatchers.IO) {
-            when (result.source) {
-                "OpenSubtitles" -> downloadFromOpenSubtitles(result.fileId ?: return@withContext null)
-                else -> downloadDirectOrZip(result.downloadUrl)
+            runCatching {
+                when (result.source) {
+                    "OpenSubtitles" -> {
+                        val fid = result.fileId ?: return@withContext DownloadOutcome(null, "Thiếu file_id OpenSubtitles")
+                        downloadFromOpenSubtitles(fid)
+                    }
+                    else -> downloadDirectOrZip(result.downloadUrl, referer = "https://subdl.com/")
+                }
+            }.getOrElse { e ->
+                DownloadOutcome(null, "${e.javaClass.simpleName}: ${e.message ?: "Lỗi mạng"}")
             }
         }
 
+    suspend fun downloadSubtitleText(result: SubtitleResult): String? =
+        downloadSubtitleOutcome(result).text
+
     suspend fun downloadFromUrl(url: String): String? =
         withContext(Dispatchers.IO) {
-            downloadDirectOrZip(url)
+            runCatching { downloadDirectOrZip(url).text }.getOrNull()
         }
 
-    private fun downloadFromOpenSubtitles(fileId: Long): String? {
+    private fun downloadFromOpenSubtitles(fileId: Long): DownloadOutcome {
         val jsonBody = """{"file_id":$fileId}"""
         val req = Request.Builder()
             .url("https://api.opensubtitles.com/api/v1/download")
             .header("Api-Key", prefs.openSubtitlesApiKey)
-            .header("User-Agent", "SubDubPlayer v1.0.8")
+            .header("User-Agent", "SubDubPlayer v1.0.9")
             .header("Accept", "application/json")
-            .post(jsonBody.toRequestBody("application/json".toMediaType()))
+            .header("Content-Type", "application/json")
+            .post(jsonBody.toRequestBody("application/json; charset=utf-8".toMediaType()))
             .build()
 
         client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return null
             val body = resp.body?.string().orEmpty()
-            val link = JsonParser.parseString(body).asJsonObject
-                .get("link")?.takeIf { !it.isJsonNull }?.asString ?: return null
+            if (!resp.isSuccessful) {
+                val msg = runCatching {
+                    JsonParser.parseString(body).asJsonObject.get("message")?.asString
+                }.getOrNull()
+                val hint = when (resp.code) {
+                    406 -> "OpenSubtitles hết lượt tải free hôm nay (406) -> thử nguồn SubDL"
+                    401, 403 -> "OpenSubtitles API key không hợp lệ (${resp.code})"
+                    429 -> "OpenSubtitles bị giới hạn tốc độ (429), chờ vài giây"
+                    else -> "OpenSubtitles HTTP ${resp.code}${if (!msg.isNullOrBlank()) ": $msg" else ""}"
+                }
+                return DownloadOutcome(null, hint)
+            }
+            val link = runCatching {
+                JsonParser.parseString(body).asJsonObject
+                    .get("link")?.takeIf { !it.isJsonNull }?.asString
+            }.getOrNull()
+            if (link.isNullOrBlank()) {
+                return DownloadOutcome(null, "OpenSubtitles không trả về link tải")
+            }
             return downloadDirectOrZip(link)
         }
     }
 
-    private fun downloadDirectOrZip(url: String): String? {
-        if (url.isBlank()) return null
-        val req = Request.Builder()
+    private fun downloadDirectOrZip(url: String, referer: String? = null): DownloadOutcome {
+        if (url.isBlank()) return DownloadOutcome(null, "Link tải phụ đề rỗng")
+        val reqBuilder = Request.Builder()
             .url(url)
-            .header("User-Agent", "SubDubPlayer/1.0")
-            .build()
+            .header(
+                "User-Agent",
+                "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+            )
+            .header("Accept", "*/*")
+        if (!referer.isNullOrBlank()) {
+            reqBuilder.header("Referer", referer)
+        }
 
-        client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return null
-            val bytes = resp.body?.bytes() ?: return null
-            if (bytes.size >= 4 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()) {
-                return extractFirstSubtitleFromZip(bytes)
+        client.newCall(reqBuilder.build()).execute().use { resp ->
+            if (!resp.isSuccessful) {
+                return DownloadOutcome(null, "Server trả lỗi HTTP ${resp.code}")
             }
-            return decodeBestCharset(bytes)
+            val bytes = resp.body?.bytes() ?: return DownloadOutcome(null, "File phụ đề rỗng")
+            if (bytes.isEmpty()) return DownloadOutcome(null, "File phụ đề rỗng")
+
+            // ZIP archive: PK..
+            if (bytes.size >= 4 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()) {
+                val extracted = extractBestSubtitleFromZip(bytes)
+                return if (!extracted.isNullOrBlank()) {
+                    DownloadOutcome(extracted)
+                } else {
+                    DownloadOutcome(null, "File ZIP không chứa .srt/.vtt/.ass hợp lệ")
+                }
+            }
+
+            // RAR archive: Rar!
+            if (bytes.size >= 4 && bytes[0] == 'R'.code.toByte() && bytes[1] == 'a'.code.toByte() && bytes[2] == 'r'.code.toByte()) {
+                return DownloadOutcome(null, "File dạng .RAR chưa hỗ trợ — hãy chọn dòng khác")
+            }
+
+            // GZIP: 1F 8B
+            if (bytes.size >= 2 && (bytes[0].toInt() and 0xFF) == 0x1F && (bytes[1].toInt() and 0xFF) == 0x8B) {
+                val ungzipped = runCatching {
+                    java.util.zip.GZIPInputStream(ByteArrayInputStream(bytes)).use { it.readBytes() }
+                }.getOrNull()
+                if (ungzipped != null) {
+                    return DownloadOutcome(decodeBestCharset(ungzipped))
+                }
+            }
+
+            // Reject HTML error pages disguised as 200 OK
+            val text = decodeBestCharset(bytes)
+            val trimmed = text.trimStart()
+            if (trimmed.startsWith("<!DOCTYPE html", ignoreCase = true) ||
+                trimmed.startsWith("<html", ignoreCase = true)
+            ) {
+                return DownloadOutcome(null, "Server trả trang HTML (Cloudflare/lỗi link)")
+            }
+            return DownloadOutcome(text)
         }
     }
 
-    private fun extractFirstSubtitleFromZip(zipBytes: ByteArray): String? {
+    private fun extractBestSubtitleFromZip(zipBytes: ByteArray): String? {
+        val candidates = mutableListOf<Pair<String, ByteArray>>()
         ZipInputStream(ByteArrayInputStream(zipBytes)).use { zis ->
             var entry = zis.nextEntry
             while (entry != null) {
                 val name = entry.name.lowercase(Locale.US)
-                if (!entry.isDirectory && (name.endsWith(".srt") || name.endsWith(".vtt") || name.endsWith(".ass"))) {
+                if (!entry.isDirectory &&
+                    !name.contains("__macosx") &&
+                    (name.endsWith(".srt") || name.endsWith(".vtt") || name.endsWith(".ass") || name.endsWith(".ssa"))
+                ) {
                     val data = zis.readBytes()
-                    return decodeBestCharset(data)
+                    if (data.isNotEmpty()) {
+                        candidates.add(name to data)
+                    }
                 }
                 entry = zis.nextEntry
             }
         }
-        return null
+        if (candidates.isEmpty()) return null
+        // Prefer Vietnamese filename & .srt format first
+        val best = candidates.sortedWith(
+            compareBy<Pair<String, ByteArray>> { (name, _) ->
+                if (name.contains("vie") || name.contains(".vi.") || name.contains("viet")) 0 else 1
+            }.thenBy { (name, _) ->
+                when {
+                    name.endsWith(".srt") -> 0
+                    name.endsWith(".vtt") -> 1
+                    else -> 2
+                }
+            }
+        ).first()
+        return decodeBestCharset(best.second)
     }
 
     private fun decodeBestCharset(bytes: ByteArray): String {

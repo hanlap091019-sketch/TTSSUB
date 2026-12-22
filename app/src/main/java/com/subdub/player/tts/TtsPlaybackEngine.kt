@@ -163,12 +163,17 @@ class TtsPlaybackEngine(
 
         speakJob = scope.launch {
             val ratePercent = ((prefs.baseSpeechRate - 1.0f) * 100f).roundToInt().coerceIn(-25, 50)
-            val file = edgeClient.synthesizeToFile(text, prefs.edgeVoice, ratePercent)
+            var file = edgeClient.synthesizeToFile(text, prefs.edgeVoice, ratePercent)
+            if (file == null || !file.exists()) {
+                // Fallback 1: Google Translate TTS over plain HTTPS (natural VN voice, no WebSocket)
+                val lang = if (prefs.edgeVoice.startsWith("en", ignoreCase = true)) "en" else "vi"
+                file = edgeClient.synthesizeViaGoogleFallback(text, lang)
+            }
             if (file != null && file.exists()) {
                 playMp3File(file, cue.durationMs)
             } else {
-                // Automatic graceful fallback to Android TTS
-                val reason = edgeClient.lastError?.take(40)?.let { " ($it)" }.orEmpty()
+                // Fallback 2: Offline Android system TTS
+                val reason = edgeClient.lastError?.take(45)?.let { " ($it)" }.orEmpty()
                 onStatusMessage("Edge TTS lỗi$reason -> dùng TTS máy")
                 speakWithSystemTts(text)
             }

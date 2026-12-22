@@ -79,6 +79,7 @@ class PlayerActivity : AppCompatActivity() {
     private var isSeeking = false
     private var videoTitle: String = ""
     private var parsedQuery: ParsedMediaQuery = ParsedMediaQuery("")
+    private var subtitleSearchState: SubtitleSearchState = SubtitleSearchState()
 
     private var subtitleCues: List<SubtitleCue> = emptyList()
     private var subtitleOffsetMs: Long = 0L
@@ -153,6 +154,7 @@ class PlayerActivity : AppCompatActivity() {
 
         hasRetriedAsHls = false
         hasRetriedHeaderMode = false
+        subtitleSearchState = SubtitleSearchState()
         mirrorList = emptyList()
         currentMirrorIndex = 0
         autoFailedMirrorsCount = 0
@@ -785,7 +787,8 @@ class PlayerActivity : AppCompatActivity() {
                 prefs = prefs,
                 repository = subRepo,
                 initialParsed = parsedQuery,
-                onPickSubtitle = { res -> loadSubtitleResult(res) },
+                searchState = subtitleSearchState,
+                onSubtitleLoaded = { rawText, label -> applyParsedSubtitles(rawText, label) },
                 onRequestTranslate = { translateCurrentSubtitleWithGemini() }
             ).show()
         }
@@ -968,21 +971,38 @@ class PlayerActivity : AppCompatActivity() {
                 season = parsed.season,
                 episode = parsed.episode
             )
+            subtitleSearchState.query = parsed.title
+            subtitleSearchState.seasonText = parsed.season?.toString().orEmpty()
+            subtitleSearchState.episodeText = parsed.episode?.toString().orEmpty()
+            subtitleSearchState.results = results
+
             if (results.isEmpty()) {
                 showBadge("Không thấy sub tự động -> bấm [Tìm Sub]")
                 return@launch
             }
-            val best = results.firstOrNull { it.language.startsWith("VI", true) } ?: results.first()
-            loadSubtitleResult(best)
+
+            // Try up to top 3 candidates automatically in case #1 is RAR or quota-limited
+            var lastErr: String? = null
+            for (candidate in results.take(3)) {
+                val outcome = subRepo.downloadSubtitleOutcome(candidate)
+                val text = outcome.text
+                if (!text.isNullOrBlank() && SrtParser.parse(text).isNotEmpty()) {
+                    applyParsedSubtitles(text, "${candidate.language} - ${candidate.title}")
+                    return@launch
+                }
+                lastErr = outcome.error
+            }
+            showBadge("Tải sub tự động lỗi (${lastErr ?: "không rõ"}) -> bấm [Tìm Sub]")
         }
     }
 
     private fun loadSubtitleResult(result: SubtitleResult) {
         showBadge("Đang tải sub: ${result.language} (${result.source})...")
         lifecycleScope.launch {
-            val text = subRepo.downloadSubtitleText(result)
+            val outcome = subRepo.downloadSubtitleOutcome(result)
+            val text = outcome.text
             if (text.isNullOrBlank()) {
-                showBadge("Tải phụ đề thất bại!")
+                showBadge("Tải phụ đề thất bại: ${outcome.error ?: "không rõ"}")
                 return@launch
             }
             applyParsedSubtitles(text, "${result.language} - ${result.title}")

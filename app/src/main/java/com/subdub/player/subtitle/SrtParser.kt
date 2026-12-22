@@ -74,7 +74,59 @@ object SrtParser {
             )
         }
 
+        if (cues.isEmpty() && normalized.contains("Dialogue:", ignoreCase = true)) {
+            return parseAss(normalized)
+        }
+
         return cues.sortedBy { it.startMs }
+    }
+
+    private fun parseAss(content: String): List<SubtitleCue> {
+        val assTimeRegex = Regex("""(\d+):(\d{2}):(\d{2})[.,](\d{1,3})""")
+        val cues = mutableListOf<SubtitleCue>()
+        var idx = 0
+        for (rawLine in content.lines()) {
+            val line = rawLine.trim()
+            if (!line.startsWith("Dialogue:", ignoreCase = true)) continue
+            // Format: Dialogue: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+            val parts = line.substringAfter(":").split(",", limit = 10)
+            if (parts.size < 10) continue
+            val mStart = assTimeRegex.find(parts[1].trim()) ?: continue
+            val mEnd = assTimeRegex.find(parts[2].trim()) ?: continue
+            val startMs = toAssMs(mStart)
+            val endMs = toAssMs(mEnd)
+            if (endMs <= startMs) continue
+            val rawText = parts[9]
+                .replace("\\N", "\n")
+                .replace("\\n", "\n")
+                .replace("\\h", " ")
+            val stripped = TAG_PATTERN.matcher(rawText).replaceAll("").trim()
+            val clean = cleanForSpeech(stripped)
+            if (clean.isBlank()) continue
+            cues.add(
+                SubtitleCue(
+                    index = idx++,
+                    startMs = startMs,
+                    endMs = endMs,
+                    rawText = stripped,
+                    cleanText = clean
+                )
+            )
+        }
+        return cues.sortedBy { it.startMs }
+    }
+
+    private fun toAssMs(m: MatchResult): Long {
+        val h = m.groupValues[1].toLongOrNull() ?: 0L
+        val min = m.groupValues[2].toLongOrNull() ?: 0L
+        val s = m.groupValues[3].toLongOrNull() ?: 0L
+        val frac = m.groupValues[4]
+        val ms = when (frac.length) {
+            1 -> (frac.toLongOrNull() ?: 0L) * 100L
+            2 -> (frac.toLongOrNull() ?: 0L) * 10L
+            else -> frac.take(3).toLongOrNull() ?: 0L
+        }
+        return h * 3_600_000L + min * 60_000L + s * 1_000L + ms
     }
 
     fun cleanForSpeech(raw: String): String {

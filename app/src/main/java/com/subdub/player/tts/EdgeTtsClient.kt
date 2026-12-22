@@ -18,6 +18,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.Inet4Address
 import java.net.InetAddress
+import java.net.URLEncoder
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -28,26 +29,24 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 
 /**
- * Resilient Microsoft Edge Neural TTS client:
+ * Resilient Microsoft Edge Neural TTS client matching rany2/edge-tts protocol 100%:
  * - Sec-MS-GEC v2 DRM token + mandatory MUID cookie
- * - IPv4-first DNS + HTTP/1.1 WebSocket (avoids SocketException on flaky IPv6 / ISP middleboxes)
- * - Serialized via Semaphore(1) so prefetching doesn't open 5 sockets at once and get reset
+ * - Full Microsoft voice string: "Microsoft Server Speech Text to Speech Voice (vi-VN, HoaiMyNeural)"
+ * - Exact SSML X-Timestamp with trailing 'Z' required by Microsoft Edge backend
+ * - IPv4-first DNS + HTTP/1.1 WebSocket + Semaphore(1) serialization
  * - Automatic HTTP 403 clock-skew correction + retry
- * - Automatic retry on SocketException + fallback between Bing & msedgeservices endpoints
+ * - Optional Google Translate TTS HTTPS fallback (no WebSocket, no API key)
  */
 class EdgeTtsClient(
     private val cacheDir: File
 ) {
     private val ttsCacheDir = File(cacheDir, "edge_tts_cache").apply { mkdirs() }
-
-    // Keep at most 1 live Edge TTS WebSocket handshake at a time to prevent connection resets
     private val wsSemaphore = Semaphore(1)
 
     @Volatile
     var lastError: String? = null
         private set
 
-    // Prefer IPv4 addresses first (many VN ISPs / TV Boxes have broken IPv6 routes causing SocketException)
     private val ipv4FirstDns = object : Dns {
         override fun lookup(hostname: String): List<InetAddress> {
             val all = Dns.SYSTEM.lookup(hostname)
@@ -78,43 +77,33 @@ class EdgeTtsClient(
         val clean = text.trim()
         if (clean.isEmpty()) return@withContext null
 
-        val key = sha256("$voice|$ratePercent|$clean")
+        val key = sha256("v2|$voice|$ratePercent|$clean")
         val outFile = File(ttsCacheDir, "$key.mp3")
         if (outFile.exists() && outFile.length() > 512L) {
             return@withContext outFile
         }
 
         wsSemaphore.withPermit {
-            // Re-check cache after acquiring permit in case prefetch just finished it
             if (outFile.exists() && outFile.length() > 512L) {
                 return@withPermit outFile
             }
 
-            // Attempt 1: Primary Bing endpoint with Sec-MS-GEC v2
+            // Attempt 1: Primary Bing endpoint with exact Edge v2 protocol
             var result = fetchViaWebSocket(clean, voice, ratePercent, useSecondaryHost = false)
 
-            // If HTTP 403 with Date header (clock skew), adjust skew and retry
+            // Clock-skew auto recovery on HTTP 403
             if (result.audioBytes == null && result.httpCode == 403 && !result.serverDateHeader.isNullOrBlank()) {
                 if (EdgeTtsDrm.adjustClockSkewFromDateHeader(result.serverDateHeader)) {
                     result = fetchViaWebSocket(clean, voice, ratePercent, useSecondaryHost = false)
                 }
             }
 
-            // Attempt 2: Transient SocketException / IO failure -> brief backoff + try secondary endpoint
+            // Attempt 2: Try secondary msedgeservices v2 endpoint on failure
             if (result.audioBytes == null) {
-                delay(250L)
+                delay(200L)
                 val second = fetchViaWebSocket(clean, voice, ratePercent, useSecondaryHost = true)
                 if (second.audioBytes != null) {
                     result = second
-                } else {
-                    // Attempt 3: One more clean retry on primary host
-                    delay(250L)
-                    val third = fetchViaWebSocket(clean, voice, ratePercent, useSecondaryHost = false)
-                    if (third.audioBytes != null) {
-                        result = third
-                    } else if (second.errorMessage != null && result.errorMessage == null) {
-                        result = second
-                    }
                 }
             }
 
@@ -125,14 +114,52 @@ class EdgeTtsClient(
             }
 
             lastError = null
-            runCatching {
-                val tmp = File(ttsCacheDir, "$key.tmp")
-                tmp.writeBytes(audioBytes)
-                tmp.renameTo(outFile)
-                trimCacheIfNeeded()
-                outFile
-            }.getOrNull()
+            saveAudio(outFile, key, audioBytes)
         }
+    }
+
+    /**
+     * Plain HTTPS Google Translate TTS fallback (natural Vietnamese female voice, no WebSocket needed).
+     */
+    suspend fun synthesizeViaGoogleFallback(
+        text: String,
+        lang: String = "vi"
+    ): File? = withContext(Dispatchers.IO) {
+        val clean = text.trim().take(200)
+        if (clean.isEmpty()) return@withContext null
+
+        val key = sha256("gtts|$lang|$clean")
+        val outFile = File(ttsCacheDir, "$key.mp3")
+        if (outFile.exists() && outFile.length() > 512L) {
+            return@withContext outFile
+        }
+
+        val enc = URLEncoder.encode(clean, "UTF-8")
+        val url = "https://translate.google.com/translate_tts?ie=UTF-8&tl=$lang&client=tw-ob&q=$enc"
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36")
+            .header("Referer", "https://translate.google.com/")
+            .build()
+
+        runCatching {
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@withContext null
+                val bytes = resp.body?.bytes() ?: return@withContext null
+                if (bytes.size < 256) return@withContext null
+                saveAudio(outFile, key, bytes)
+            }
+        }.getOrNull()
+    }
+
+    private fun saveAudio(outFile: File, key: String, bytes: ByteArray): File? {
+        return runCatching {
+            val tmp = File(ttsCacheDir, "$key.tmp")
+            tmp.writeBytes(bytes)
+            tmp.renameTo(outFile)
+            trimCacheIfNeeded()
+            outFile
+        }.getOrNull()
     }
 
     private data class WsResult(
@@ -151,6 +178,7 @@ class EdgeTtsClient(
         val connectionId = UUID.randomUUID().toString().replace("-", "")
         val secMsGec = EdgeTtsDrm.generateSecMsGecV2()
         val muid = EdgeTtsDrm.generateMuid()
+        val fullVoiceName = toFullEdgeVoiceName(voice)
 
         val url = if (useSecondaryHost) {
             "wss://api.msedgeservices.com/tts/cognitiveservices/websocket/v1" +
@@ -178,14 +206,16 @@ class EdgeTtsClient(
 
         val audioStream = ByteArrayOutputStream()
         var completed = false
+        var opened = false
 
         val listener = object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
+                opened = true
                 val timestamp = formatJsTimestamp()
                 val configMsg = "X-Timestamp:$timestamp\r\n" +
                     "Content-Type:application/json; charset=utf-8\r\n" +
                     "Path:speech.config\r\n\r\n" +
-                    """{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":"false","wordBoundaryEnabled":"false"},"outputFormat":"audio-24khz-48kbitrate-mono-mp3"}}}}""" +
+                    """{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":"true","wordBoundaryEnabled":"false"},"outputFormat":"audio-24khz-48kbitrate-mono-mp3"}}}}""" +
                     "\r\n"
                 webSocket.send(configMsg)
 
@@ -193,13 +223,14 @@ class EdgeTtsClient(
                 val rateStr = if (ratePercent >= 0) "+${ratePercent}%" else "${ratePercent}%"
                 val escapedText = escapeXml(text)
                 val ssml = "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='en-US'>" +
-                    "<voice name='$voice'>" +
+                    "<voice name='$fullVoiceName'>" +
                     "<prosody pitch='+0Hz' rate='$rateStr' volume='+0%'>$escapedText</prosody>" +
                     "</voice></speak>"
 
+                // Microsoft Edge protocol requires trailing 'Z' on X-Timestamp in SSML frame!
                 val ssmlMsg = "X-RequestId:$reqId\r\n" +
                     "Content-Type:application/ssml+xml\r\n" +
-                    "X-Timestamp:$timestamp\r\n" +
+                    "X-Timestamp:${timestamp}Z\r\n" +
                     "Path:ssml\r\n\r\n" +
                     ssml
                 webSocket.send(ssmlMsg)
@@ -224,7 +255,10 @@ class EdgeTtsClient(
                 val headerLen = ((arr[0].toInt() and 0xFF) shl 8) or (arr[1].toInt() and 0xFF)
                 val dataOffset = 2 + headerLen
                 if (dataOffset < arr.size) {
-                    audioStream.write(arr, dataOffset, arr.size - dataOffset)
+                    val headerStr = String(arr, 2, headerLen, Charsets.UTF_8)
+                    if (headerStr.contains("Path:audio", ignoreCase = true)) {
+                        audioStream.write(arr, dataOffset, arr.size - dataOffset)
+                    }
                 }
             }
 
@@ -233,10 +267,11 @@ class EdgeTtsClient(
                     completed = true
                     val code = response?.code
                     val dateHdr = response?.header("Date")
+                    val stage = if (opened) "sau mở WS" else "lúc kết nối"
                     val err = if (code != null) {
-                        "HTTP $code"
+                        "HTTP $code ($stage)"
                     } else {
-                        "${t.javaClass.simpleName}: ${t.message ?: ""}".trim()
+                        "${t.javaClass.simpleName} ($stage): ${t.message ?: ""}".trim()
                     }
                     if (cont.isActive) {
                         cont.resume(WsResult(null, httpCode = code, serverDateHeader = dateHdr, errorMessage = err))
@@ -252,7 +287,7 @@ class EdgeTtsClient(
                         cont.resume(
                             WsResult(
                                 audioBytes = data.takeIf { it.isNotEmpty() },
-                                errorMessage = if (data.isEmpty()) "WS closed ($code)" else null
+                                errorMessage = if (data.isEmpty()) "WS closed ($code: $reason)" else null
                             )
                         )
                     }
@@ -264,6 +299,24 @@ class EdgeTtsClient(
         cont.invokeOnCancellation {
             ws.cancel()
         }
+    }
+
+    /**
+     * Converts short voice ID like "vi-VN-HoaiMyNeural" to the full format expected by Microsoft Edge:
+     * "Microsoft Server Speech Text to Speech Voice (vi-VN, HoaiMyNeural)"
+     */
+    private fun toFullEdgeVoiceName(voice: String): String {
+        if (voice.startsWith("Microsoft Server Speech Text to Speech Voice")) return voice
+        val m = Regex("""^([a-z]{2,}(?:-[A-Z][a-z]{3})?)-([A-Z]{2,})-(.+Neural)$""").matchEntire(voice.trim())
+            ?: return voice
+        val lang = m.groupValues[1]
+        var region = m.groupValues[2]
+        var name = m.groupValues[3]
+        if (name.contains("-")) {
+            region = "$region-${name.substringBefore("-")}"
+            name = name.substringAfter("-")
+        }
+        return "Microsoft Server Speech Text to Speech Voice ($lang-$region, $name)"
     }
 
     private fun trimCacheIfNeeded() {
