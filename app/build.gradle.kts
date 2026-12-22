@@ -40,8 +40,8 @@ android {
         targetSdk = 35
 
         // Increment versionCode (+1) on every release update
-        versionCode = 17
-        versionName = "1.0.16"
+        versionCode = 18
+        versionName = "1.0.17"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

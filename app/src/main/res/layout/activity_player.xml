@@ -136,13 +136,32 @@
                 android:textSize="16sp"
                 android:textStyle="bold" />
 
-            <TextView
-                android:id="@+id/tvSubOffsetInfo"
+            <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Sub: 0.0s"
-                android:textColor="@color/accent_warm"
-                android:textSize="13sp" />
+                android:gravity="end"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/tvSubStatusInfo"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxWidth="230dp"
+                    android:singleLine="true"
+                    android:text="Sub: Chưa có"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvSubOffsetInfo"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Lệch: +0.0s"
+                    android:textColor="@color/accent_warm"
+                    android:textSize="12sp" />
+            </LinearLayout>
         </LinearLayout>
 
         <!-- Center Big Play / Pause & Seek Cluster (easy tap on Phone & quick OK on TV) -->
@@ -302,10 +321,11 @@
                         android:minWidth="0dp"
                         android:paddingStart="10dp"
                         android:paddingEnd="10dp"
-                        android:text="Mở .srt"
+                        android:text="SRT: Chưa có"
                         android:textAllCaps="false"
-                        android:textColor="@color/text_primary"
-                        android:textSize="12sp" />
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
 
                     <Button
                         android:id="@+id/btnSubMinus"

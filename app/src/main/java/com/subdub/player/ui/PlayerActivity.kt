@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Parcelable
+import android.provider.OpenableColumns
 import android.view.GestureDetector
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -23,11 +24,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
@@ -42,6 +46,7 @@ import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.ui.AspectRatioFrameLayout
+import com.subdub.player.R
 import com.subdub.player.data.PrefsManager
 import com.subdub.player.data.StripFakeHeaderDataSource
 import com.subdub.player.data.WatchHistoryItem
@@ -82,16 +87,35 @@ class PlayerActivity : AppCompatActivity() {
     private var parsedQuery: ParsedMediaQuery = ParsedMediaQuery("")
     private var subtitleSearchState: SubtitleSearchState = SubtitleSearchState()
 
+    private enum class SubtitleSourceMode {
+        NONE,
+        EMBEDDED_VIDEO,
+        ATTACHED_APP,
+        EXTERNAL_FILE,
+        EXTERNAL_SEARCH,
+        EXTERNAL_CACHED
+    }
+
     private var subtitleCues: List<SubtitleCue> = emptyList()
     private var subtitleOffsetMs: Long = 0L
     private var lastDisplayedCueIndex = -1
     private var lastVideoAspectRatio: Float = 16f / 9f
+    private var subtitleSourceMode: SubtitleSourceMode = SubtitleSourceMode.NONE
+    private var subtitleSourceName: String = ""
+    private var hasEmbeddedTextTrack: Boolean = false
+    private var embeddedTrackLabel: String = ""
+    private var returnResultRequested: Boolean = false
 
     private val pickSrtLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri != null) {
-            loadSubtitleFromUri(uri)
+            val fileName = resolveDisplayName(uri) ?: "File .srt"
+            loadSubtitleFromUri(
+                uri = uri,
+                sourceMode = SubtitleSourceMode.EXTERNAL_FILE,
+                displayLabel = fileName
+            )
         }
     }
 
@@ -136,6 +160,12 @@ class PlayerActivity : AppCompatActivity() {
         subtitleCues = emptyList()
         subtitleOffsetMs = 0L
         lastDisplayedCueIndex = -1
+        subtitleSourceMode = SubtitleSourceMode.NONE
+        subtitleSourceName = ""
+        hasEmbeddedTextTrack = false
+        embeddedTrackLabel = ""
+        updateOffsetLabel()
+        updateSubtitleStatusUi()
         handlePlayerIntent(intent)
     }
 
@@ -149,8 +179,47 @@ class PlayerActivity : AppCompatActivity() {
     private var autoFailedMirrorsCount: Int = 0
     private var pendingStartPositionMs: Long = 0L
 
+    @Suppress("DEPRECATION")
+    private fun extractVideoUri(intent: Intent): Uri? {
+        intent.data?.let { return it }
+        if (intent.action == Intent.ACTION_SEND) {
+            val streamUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            } else {
+                intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri
+            }
+            if (streamUri != null) return streamUri
+            val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
+            val urlMatch = Regex("""https?://\S+""").find(sharedText)?.value
+            if (!urlMatch.isNullOrBlank()) {
+                return Uri.parse(urlMatch)
+            }
+        }
+        return null
+    }
+
+    private fun extractStartPositionMs(intent: Intent): Long {
+        if (intent.hasExtra("start_position_ms")) {
+            return intent.getLongExtra("start_position_ms", 0L).coerceAtLeast(0L)
+        }
+        // Stremio / MX Player / Nuvio commonly pass "position" or "startfrom" as Int or Long (ms)
+        for (key in listOf("position", "startfrom", "extra_position")) {
+            if (!intent.hasExtra(key)) continue
+            val raw = intent.extras?.get(key)
+            val ms = when (raw) {
+                is Long -> raw
+                is Int -> raw.toLong()
+                is Number -> raw.toLong()
+                is String -> raw.toLongOrNull() ?: 0L
+                else -> 0L
+            }
+            if (ms > 0L) return ms
+        }
+        return 0L
+    }
+
     private fun handlePlayerIntent(intent: Intent) {
-        val uri = intent.data ?: run {
+        val uri = extractVideoUri(intent) ?: run {
             showBadge("Không nhận được link video!")
             return
         }
@@ -161,7 +230,14 @@ class PlayerActivity : AppCompatActivity() {
         mirrorList = emptyList()
         currentMirrorIndex = 0
         autoFailedMirrorsCount = 0
-        pendingStartPositionMs = intent.getLongExtra("start_position_ms", 0L).coerceAtLeast(0L)
+        subtitleSourceMode = SubtitleSourceMode.NONE
+        subtitleSourceName = ""
+        hasEmbeddedTextTrack = false
+        embeddedTrackLabel = ""
+        updateSubtitleStatusUi()
+
+        returnResultRequested = intent.getBooleanExtra("return_result", false)
+        pendingStartPositionMs = extractStartPositionMs(intent)
         binding.btnSwitchServer.visibility = View.GONE
 
         val headers = extractHeaders(intent)
@@ -193,7 +269,7 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         // 1) Check if caller (Stremio / Nuvio / MX) passed subtitle URI(s)
-        val passedSubUri = extractSubtitleUri(intent)
+        val passedSub = extractSubtitleInfo(intent)
         val existingHistory = currentUri?.toString()?.let { urlStr ->
             prefs.getWatchHistory().firstOrNull { it.url == urlStr }
         }
@@ -221,7 +297,7 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         var restoredSavedSub = false
-        if (passedSubUri == null && savedSubFile.isNotBlank()) {
+        if (passedSub == null && savedSubFile.isNotBlank()) {
             val f = java.io.File(savedSubFile)
             if (f.exists() && f.length() > 16L) {
                 val cachedText = runCatching { f.readText(Charsets.UTF_8) }.getOrNull()
@@ -231,6 +307,7 @@ class PlayerActivity : AppCompatActivity() {
                     applyParsedSubtitles(
                         rawText = cachedText,
                         label = savedSubLabel.ifBlank { "Sub lần trước" },
+                        sourceMode = SubtitleSourceMode.EXTERNAL_CACHED,
                         persistToHistory = false
                     )
                     restoredSavedSub = subtitleCues.isNotEmpty()
@@ -238,8 +315,12 @@ class PlayerActivity : AppCompatActivity() {
             }
         }
 
-        if (passedSubUri != null) {
-            loadSubtitleFromUri(passedSubUri)
+        if (passedSub != null) {
+            loadSubtitleFromUri(
+                uri = passedSub.first,
+                sourceMode = SubtitleSourceMode.ATTACHED_APP,
+                displayLabel = passedSub.second ?: "Sub đính kèm từ app"
+            )
         } else if (!restoredSavedSub && prefs.autoSearchSub) {
             if (parsedQuery.isReliable) {
                 autoSearchAndLoadSubtitle(parsedQuery)
@@ -480,6 +561,38 @@ class PlayerActivity : AppCompatActivity() {
                         }
                     }
 
+                    override fun onTracksChanged(tracks: Tracks) {
+                        val textGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT && it.isSupported }
+                        if (textGroups.isNotEmpty()) {
+                            hasEmbeddedTextTrack = true
+                            val selectedGroup = textGroups.firstOrNull { it.isSelected } ?: textGroups.first()
+                            var detectedLabel = ""
+                            for (i in 0 until selectedGroup.length) {
+                                if (selectedGroup.isTrackSelected(i) || detectedLabel.isBlank()) {
+                                    val fmt = selectedGroup.getTrackFormat(i)
+                                    val lang = fmt.language?.uppercase(Locale.US)?.takeIf { it.isNotBlank() && it != "UND" }
+                                    val lbl = fmt.label?.takeIf { it.isNotBlank() }
+                                    detectedLabel = listOfNotNull(lang, lbl).distinct().joinToString(" - ")
+                                    if (selectedGroup.isTrackSelected(i)) break
+                                }
+                            }
+                            embeddedTrackLabel = detectedLabel
+                            if (subtitleCues.isEmpty()) {
+                                subtitleSourceMode = SubtitleSourceMode.EMBEDDED_VIDEO
+                                subtitleSourceName = detectedLabel
+                                updateSubtitleStatusUi()
+                            }
+                        } else {
+                            hasEmbeddedTextTrack = false
+                            embeddedTrackLabel = ""
+                            if (subtitleCues.isEmpty() && subtitleSourceMode == SubtitleSourceMode.EMBEDDED_VIDEO) {
+                                subtitleSourceMode = SubtitleSourceMode.NONE
+                                subtitleSourceName = ""
+                                updateSubtitleStatusUi()
+                            }
+                        }
+                    }
+
                     override fun onCues(cueGroup: CueGroup) {
                         // Only read embedded track cues if user hasn't loaded an external .srt
                         if (subtitleCues.isNotEmpty()) return
@@ -488,6 +601,11 @@ class PlayerActivity : AppCompatActivity() {
                             .filter { it.isNotEmpty() }
                             .joinToString("\n")
                         if (text.isNotBlank()) {
+                            if (!hasEmbeddedTextTrack || subtitleSourceMode == SubtitleSourceMode.NONE) {
+                                hasEmbeddedTextTrack = true
+                                subtitleSourceMode = SubtitleSourceMode.EMBEDDED_VIDEO
+                                updateSubtitleStatusUi()
+                            }
                             if (prefs.showSubtitleText) {
                                 binding.tvSubtitleOverlay.text = text
                                 binding.tvSubtitleOverlay.visibility = View.VISIBLE
@@ -810,6 +928,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun setupControls() {
         updateAiButtonLabel()
         updateOffsetLabel()
+        updateSubtitleStatusUi()
         setupTouchGestures()
 
         binding.btnBack.setOnClickListener { finish() }
@@ -857,14 +976,24 @@ class PlayerActivity : AppCompatActivity() {
                 repository = subRepo,
                 initialParsed = parsedQuery,
                 searchState = subtitleSearchState,
-                onSubtitleLoaded = { rawText, label -> applyParsedSubtitles(rawText, label) },
+                onSubtitleLoaded = { rawText, label ->
+                    applyParsedSubtitles(
+                        rawText = rawText,
+                        label = label,
+                        sourceMode = SubtitleSourceMode.EXTERNAL_SEARCH
+                    )
+                },
                 onRequestTranslate = { translateCurrentSubtitleWithGemini() }
             ).show()
         }
 
         binding.btnPickSrt.setOnClickListener {
             handler.removeCallbacks(hideOverlayRunnable)
-            pickSrtLauncher.launch(arrayOf("*/*"))
+            if (subtitleCues.isEmpty()) {
+                pickSrtLauncher.launch(arrayOf("*/*"))
+            } else {
+                showSrtActionMenu()
+            }
         }
 
         binding.btnSubMinus.setOnClickListener {
@@ -1067,7 +1196,11 @@ class PlayerActivity : AppCompatActivity() {
                 val outcome = subRepo.downloadSubtitleOutcome(candidate)
                 val text = outcome.text
                 if (!text.isNullOrBlank() && SrtParser.parse(text).isNotEmpty()) {
-                    applyParsedSubtitles(text, "${candidate.language} - ${candidate.title}")
+                    applyParsedSubtitles(
+                        rawText = text,
+                        label = "${candidate.language} - ${candidate.title}",
+                        sourceMode = SubtitleSourceMode.EXTERNAL_SEARCH
+                    )
                     return@launch
                 }
                 lastErr = outcome.error
@@ -1085,21 +1218,43 @@ class PlayerActivity : AppCompatActivity() {
                 showBadge("Tải phụ đề thất bại: ${outcome.error ?: "không rõ"}")
                 return@launch
             }
-            applyParsedSubtitles(text, "${result.language} - ${result.title}")
+            applyParsedSubtitles(
+                rawText = text,
+                label = "${result.language} - ${result.title}",
+                sourceMode = SubtitleSourceMode.EXTERNAL_SEARCH
+            )
         }
     }
 
-    private fun loadSubtitleFromUri(uri: Uri) {
-        showBadge("Đang nạp phụ đề đính kèm...")
+    private fun loadSubtitleFromUri(
+        uri: Uri,
+        sourceMode: SubtitleSourceMode = SubtitleSourceMode.EXTERNAL_FILE,
+        displayLabel: String? = null
+    ) {
+        val loadingMsg = if (sourceMode == SubtitleSourceMode.ATTACHED_APP) {
+            "Đang nạp phụ đề đính kèm từ app..."
+        } else {
+            "Đang nạp file phụ đề..."
+        }
+        showBadge(loadingMsg)
         lifecycleScope.launch {
-            val text = when (uri.scheme?.lowercase()) {
+            val text = when (uri.scheme?.lowercase(Locale.US)) {
                 "http", "https" -> subRepo.downloadFromUrl(uri.toString())
                 else -> runCatching {
                     contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
                 }.getOrNull()
             }
             if (!text.isNullOrBlank()) {
-                applyParsedSubtitles(text, "Sub đính kèm")
+                val finalLabel = displayLabel?.takeIf { it.isNotBlank() }
+                    ?: resolveDisplayName(uri)
+                    ?: if (sourceMode == SubtitleSourceMode.ATTACHED_APP) "Sub đính kèm" else "File .srt"
+                applyParsedSubtitles(
+                    rawText = text,
+                    label = finalLabel,
+                    sourceMode = sourceMode
+                )
+            } else {
+                showBadge("Không đọc được file phụ đề!")
             }
         }
     }
@@ -1107,6 +1262,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun applyParsedSubtitles(
         rawText: String,
         label: String,
+        sourceMode: SubtitleSourceMode = SubtitleSourceMode.EXTERNAL_SEARCH,
         persistToHistory: Boolean = true
     ) {
         val parsed = SrtParser.parse(rawText)
@@ -1115,8 +1271,11 @@ class PlayerActivity : AppCompatActivity() {
             return
         }
         subtitleCues = parsed
+        subtitleSourceMode = sourceMode
+        subtitleSourceName = label
         lastDisplayedCueIndex = -1
         ttsEngine.reloadVoice()
+        updateSubtitleStatusUi()
 
         if (persistToHistory) {
             val urlStr = currentUri?.toString().orEmpty()
@@ -1143,6 +1302,66 @@ class PlayerActivity : AppCompatActivity() {
         val aiNote = if (prefs.aiDubEnabled) "" else " • AI Đọc đang TẮT"
         showBadge("Đã nạp ${parsed.size} câu sub ($label)$aiNote")
         updatePlaybackAndSubSync()
+    }
+
+    private fun showSrtActionMenu() {
+        val currentSummary = when (subtitleSourceMode) {
+            SubtitleSourceMode.ATTACHED_APP -> "Sub đính kèm từ app: ${subtitleSourceName.ifBlank { "Đính kèm" }}"
+            SubtitleSourceMode.EXTERNAL_FILE -> "Sub load ngoài (.srt): ${subtitleSourceName.ifBlank { "File .srt" }}"
+            SubtitleSourceMode.EXTERNAL_SEARCH -> "Sub load ngoài (Tìm Sub): ${subtitleSourceName.ifBlank { "Online" }}"
+            SubtitleSourceMode.EXTERNAL_CACHED -> "Sub load ngoài (Lịch sử): ${subtitleSourceName.ifBlank { "Đã lưu" }}"
+            SubtitleSourceMode.EMBEDDED_VIDEO -> "Sub đính kèm trong video"
+            SubtitleSourceMode.NONE -> "Chưa có phụ đề"
+        }
+        val clearOption = if (hasEmbeddedTextTrack) {
+            "Gỡ sub ngoài (dùng lại sub đính kèm)"
+        } else {
+            "Gỡ phụ đề đang dùng"
+        }
+        val options = arrayOf(
+            "Chọn file .srt khác từ máy...",
+            clearOption
+        )
+        AlertDialog.Builder(this)
+            .setTitle(currentSummary)
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> pickSrtLauncher.launch(arrayOf("*/*"))
+                    1 -> {
+                        subtitleCues = emptyList()
+                        lastDisplayedCueIndex = -1
+                        ttsEngine.reset()
+                        binding.tvSubtitleOverlay.visibility = View.GONE
+                        if (hasEmbeddedTextTrack) {
+                            subtitleSourceMode = SubtitleSourceMode.EMBEDDED_VIDEO
+                            subtitleSourceName = embeddedTrackLabel
+                            showBadge("Đã chuyển về sub đính kèm trong video")
+                        } else {
+                            subtitleSourceMode = SubtitleSourceMode.NONE
+                            subtitleSourceName = ""
+                            showBadge("Đã gỡ phụ đề ngoài")
+                        }
+                        updateSubtitleStatusUi()
+                    }
+                }
+            }
+            .setNegativeButton("Đóng", null)
+            .show()
+    }
+
+    private fun resolveDisplayName(uri: Uri): String? {
+        runCatching {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) {
+                        val name = cursor.getString(idx)
+                        if (!name.isNullOrBlank()) return name
+                    }
+                }
+            }
+        }
+        return uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
     }
 
     private fun translateCurrentSubtitleWithGemini() {
@@ -1183,18 +1402,37 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     @Suppress("DEPRECATION")
-    private fun extractSubtitleUri(intent: Intent): Uri? {
+    private fun extractSubtitleInfo(intent: Intent): Pair<Uri, String?>? {
         // Common external player extras used by Stremio, Nuvio, MX Player, VLC
-        intent.getStringExtra("subtitles_location")?.takeIf { it.isNotBlank() }?.let {
-            return Uri.parse(it)
+        val subNames = intent.getStringArrayExtra("subs.name")
+        val firstSubName = subNames?.firstOrNull()?.takeIf { it.isNotBlank() }
+
+        for (strKey in listOf("subtitles_location", "subtitle", "sub")) {
+            intent.getStringExtra(strKey)?.takeIf { it.isNotBlank() }?.let {
+                return Uri.parse(it) to firstSubName
+            }
         }
-        val subsArray = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            intent.getParcelableArrayExtra("subs", Uri::class.java)
-        } else {
-            intent.getParcelableArrayExtra("subs")?.mapNotNull { it as? Parcelable }?.toTypedArray()
-        }
-        subsArray?.firstOrNull()?.let { p ->
-            if (p is Uri) return p
+
+        for (arrKey in listOf("subs.enable", "subs")) {
+            val subsArray = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableArrayExtra(arrKey, Uri::class.java)
+            } else {
+                intent.getParcelableArrayExtra(arrKey)?.mapNotNull { it as? Parcelable }?.toTypedArray()
+            }
+            subsArray?.firstOrNull()?.let { p ->
+                if (p is Uri) return p to firstSubName
+            }
+            val uriList = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableArrayListExtra(arrKey, Uri::class.java)
+            } else {
+                intent.getParcelableArrayListExtra<Uri>(arrKey)
+            }
+            uriList?.firstOrNull()?.let { u ->
+                return u to firstSubName
+            }
+            intent.getStringArrayExtra(arrKey)?.firstOrNull()?.takeIf { it.isNotBlank() }?.let { s ->
+                return Uri.parse(s) to firstSubName
+            }
         }
         return null
     }
@@ -1264,7 +1502,57 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun updateOffsetLabel() {
         val sec = subtitleOffsetMs / 1000.0
-        binding.tvSubOffsetInfo.text = String.format(Locale.US, "Sub: %+.1fs", sec)
+        binding.tvSubOffsetInfo.text = String.format(Locale.US, "Lệch: %+.1fs", sec)
+    }
+
+    private fun updateSubtitleStatusUi() {
+        val colorNone = ContextCompat.getColor(this, R.color.text_secondary)
+        val colorEmbedded = ContextCompat.getColor(this, R.color.success)
+        val colorExternal = ContextCompat.getColor(this, R.color.accent)
+
+        when (subtitleSourceMode) {
+            SubtitleSourceMode.NONE -> {
+                binding.btnPickSrt.text = "SRT: Chưa có"
+                binding.btnPickSrt.setTextColor(colorNone)
+                binding.tvSubStatusInfo.text = "Sub: Chưa có"
+                binding.tvSubStatusInfo.setTextColor(colorNone)
+            }
+            SubtitleSourceMode.EMBEDDED_VIDEO -> {
+                binding.btnPickSrt.text = "SRT: Đính kèm"
+                binding.btnPickSrt.setTextColor(colorEmbedded)
+                val detail = subtitleSourceName.ifBlank { "trong video" }
+                binding.tvSubStatusInfo.text = "Sub: Đính kèm ($detail)"
+                binding.tvSubStatusInfo.setTextColor(colorEmbedded)
+            }
+            SubtitleSourceMode.ATTACHED_APP -> {
+                binding.btnPickSrt.text = "SRT: Đính kèm"
+                binding.btnPickSrt.setTextColor(colorEmbedded)
+                val detail = subtitleSourceName.ifBlank { "từ app" }
+                binding.tvSubStatusInfo.text = "Sub: Đính kèm ($detail)"
+                binding.tvSubStatusInfo.setTextColor(colorEmbedded)
+            }
+            SubtitleSourceMode.EXTERNAL_FILE -> {
+                binding.btnPickSrt.text = "SRT: Load ngoài"
+                binding.btnPickSrt.setTextColor(colorExternal)
+                val detail = subtitleSourceName.ifBlank { "file .srt" }
+                binding.tvSubStatusInfo.text = "Sub ngoài: $detail"
+                binding.tvSubStatusInfo.setTextColor(colorExternal)
+            }
+            SubtitleSourceMode.EXTERNAL_SEARCH -> {
+                binding.btnPickSrt.text = "SRT: Load ngoài"
+                binding.btnPickSrt.setTextColor(colorExternal)
+                val detail = subtitleSourceName.ifBlank { "Tìm Sub" }
+                binding.tvSubStatusInfo.text = "Sub ngoài: $detail"
+                binding.tvSubStatusInfo.setTextColor(colorExternal)
+            }
+            SubtitleSourceMode.EXTERNAL_CACHED -> {
+                binding.btnPickSrt.text = "SRT: Load ngoài"
+                binding.btnPickSrt.setTextColor(colorExternal)
+                val detail = subtitleSourceName.ifBlank { "lịch sử" }
+                binding.tvSubStatusInfo.text = "Sub ngoài: $detail"
+                binding.tvSubStatusInfo.setTextColor(colorExternal)
+            }
+        }
     }
 
     private fun showBadge(text: String) {
@@ -1376,6 +1664,25 @@ class PlayerActivity : AppCompatActivity() {
         volumeAnimator?.cancel()
         player?.release()
         player = null
+    }
+
+    override fun finish() {
+        if (returnResultRequested) {
+            val exo = player
+            val pos = exo?.currentPosition?.coerceAtLeast(0L) ?: 0L
+            val dur = exo?.duration?.coerceAtLeast(0L) ?: 0L
+            val ended = exo?.playbackState == Player.STATE_ENDED
+            val resultIntent = Intent("com.mxtech.intent.result.VIEW").apply {
+                currentUri?.let { setData(it) }
+                putExtra("end_by", if (ended) "playback_completion" else "user")
+                putExtra("position", pos.toInt())
+                putExtra("duration", dur.toInt())
+                putExtra("extra_position", pos)
+                putExtra("extra_duration", dur)
+            }
+            setResult(RESULT_OK, resultIntent)
+        }
+        super.finish()
     }
 
     override fun onPause() {
