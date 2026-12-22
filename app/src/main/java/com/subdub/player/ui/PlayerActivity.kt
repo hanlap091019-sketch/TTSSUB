@@ -13,12 +13,15 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.widget.SeekBar
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
+import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -59,6 +62,15 @@ class PlayerActivity : AppCompatActivity() {
     private var subtitleCues: List<SubtitleCue> = emptyList()
     private var subtitleOffsetMs: Long = 0L
     private var lastDisplayedCueIndex = -1
+    private var lastVideoAspectRatio: Float = 16f / 9f
+
+    private val pickSrtLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            loadSubtitleFromUri(uri)
+        }
+    }
 
     private val syncRunnable = object : Runnable {
         override fun run() {
@@ -169,6 +181,36 @@ class PlayerActivity : AppCompatActivity() {
                         if (!isPlaying) ttsEngine.stopCurrent()
                     }
 
+                    override fun onVideoSizeChanged(videoSize: VideoSize) {
+                        if (videoSize.width > 0 && videoSize.height > 0) {
+                            lastVideoAspectRatio =
+                                (videoSize.width * videoSize.pixelWidthHeightRatio) / videoSize.height
+                            applyDisplaySettings(prefs.getDisplaySettings())
+                        }
+                    }
+
+                    override fun onCues(cueGroup: CueGroup) {
+                        // Only read embedded track cues if user hasn't loaded an external .srt
+                        if (subtitleCues.isNotEmpty()) return
+                        val text = cueGroup.cues
+                            .mapNotNull { it.text?.toString()?.trim() }
+                            .filter { it.isNotEmpty() }
+                            .joinToString("\n")
+                        if (text.isNotBlank()) {
+                            if (prefs.showSubtitleText) {
+                                binding.tvSubtitleOverlay.text = text
+                                binding.tvSubtitleOverlay.visibility = View.VISIBLE
+                            } else {
+                                binding.tvSubtitleOverlay.visibility = View.GONE
+                            }
+                            if (exo.isPlaying) {
+                                ttsEngine.speakEmbeddedText(text)
+                            }
+                        } else {
+                            binding.tvSubtitleOverlay.visibility = View.GONE
+                        }
+                    }
+
                     override fun onPlayerError(error: PlaybackException) {
                         showBadge("Lỗi phát: ${error.errorCodeName}")
                     }
@@ -229,6 +271,11 @@ class PlayerActivity : AppCompatActivity() {
                 onPickSubtitle = { res -> loadSubtitleResult(res) },
                 onRequestTranslate = { translateCurrentSubtitleWithGemini() }
             ).show()
+        }
+
+        binding.btnPickSrt.setOnClickListener {
+            handler.removeCallbacks(hideOverlayRunnable)
+            pickSrtLauncher.launch(arrayOf("*/*"))
         }
 
         binding.btnSubMinus.setOnClickListener {
@@ -304,20 +351,39 @@ class PlayerActivity : AppCompatActivity() {
             s.padBottomPx
         )
 
-        binding.playerView.resizeMode = when (s.scaleMode) {
-            DisplaySettings.MODE_FILL -> AspectRatioFrameLayout.RESIZE_MODE_FILL
-            DisplaySettings.MODE_ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-            DisplaySettings.MODE_STRETCH_16_9 -> AspectRatioFrameLayout.RESIZE_MODE_FILL
-            DisplaySettings.MODE_STRETCH_4_3 -> AspectRatioFrameLayout.RESIZE_MODE_FIXED_HEIGHT
-            else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+        val contentFrame = binding.playerView.findViewById<AspectRatioFrameLayout>(
+            androidx.media3.ui.R.id.exo_content_frame
+        )
+
+        when (s.scaleMode) {
+            DisplaySettings.MODE_STRETCH_16_9 -> {
+                binding.playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
+                contentFrame?.setAspectRatio(16f / 9f)
+            }
+            DisplaySettings.MODE_STRETCH_21_9 -> {
+                binding.playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
+                contentFrame?.setAspectRatio(21f / 9f)
+            }
+            DisplaySettings.MODE_STRETCH_4_3 -> {
+                binding.playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
+                contentFrame?.setAspectRatio(4f / 3f)
+            }
+            DisplaySettings.MODE_FILL -> {
+                binding.playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
+                contentFrame?.setAspectRatio(lastVideoAspectRatio)
+            }
+            DisplaySettings.MODE_ZOOM -> {
+                binding.playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                contentFrame?.setAspectRatio(lastVideoAspectRatio)
+            }
+            else -> {
+                // Default ExoPlayer Fit (preserves native aspect ratio cleanly)
+                binding.playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                contentFrame?.setAspectRatio(lastVideoAspectRatio)
+            }
         }
 
-        val effectiveScaleX = when (s.scaleMode) {
-            DisplaySettings.MODE_STRETCH_4_3 -> s.scaleX * 0.75f
-            else -> s.scaleX
-        }
-
-        binding.playerView.scaleX = effectiveScaleX
+        binding.playerView.scaleX = s.scaleX
         binding.playerView.scaleY = s.scaleY
         binding.playerView.translationX = s.offsetX.toFloat()
         binding.playerView.translationY = s.offsetY.toFloat()
@@ -337,10 +403,8 @@ class PlayerActivity : AppCompatActivity() {
             binding.tvTotalTime.text = formatTime(dur)
         }
 
-        if (subtitleCues.isEmpty()) {
-            binding.tvSubtitleOverlay.visibility = View.GONE
-            return
-        }
+        // If no external .srt is loaded, let ExoPlayer's onCues handle embedded subtitle overlay & TTS
+        if (subtitleCues.isEmpty()) return
 
         val activeIdx = SrtParser.findActiveCueIndex(subtitleCues, pos, subtitleOffsetMs)
         if (activeIdx >= 0) {

@@ -45,8 +45,8 @@ class DisplayAdjustDialog(
         }
         binding.btnPresetFixStretch.setOnClickListener {
             current = current.copy(
-                scaleMode = DisplaySettings.MODE_FIT,
-                scaleX = 0.88f,
+                scaleMode = DisplaySettings.MODE_STRETCH_16_9,
+                scaleX = 1.0f,
                 scaleY = 1.0f
             )
             applyAndRefresh()

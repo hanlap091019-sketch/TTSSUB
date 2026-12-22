@@ -7,6 +7,7 @@ import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.view.WindowManager
 import android.widget.SeekBar
+import com.subdub.player.data.LanConfigServer
 import com.subdub.player.data.PrefsManager
 import com.subdub.player.databinding.DialogSettingsBinding
 import java.util.Locale
@@ -18,6 +19,7 @@ class SettingsDialog(
 ) : Dialog(context) {
 
     private lateinit var binding: DialogSettingsBinding
+    private var lanServer: LanConfigServer? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -32,17 +34,21 @@ class SettingsDialog(
             )
         }
 
-        // Load current voice selection
-        when {
-            prefs.ttsEngine == "system" -> binding.rbSystemTts.isChecked = true
-            prefs.edgeVoice == PrefsManager.VOICE_NAM_MINH -> binding.rbNamMinh.isChecked = true
-            else -> binding.rbHoaiMy.isChecked = true
+        lanServer = LanConfigServer(context, prefs) {
+            binding.root.post {
+                loadPrefsIntoUi()
+                onSaved?.invoke()
+            }
+        }
+        val lanUrl = lanServer?.start()
+        binding.tvLanConfigUrl.text = if (!lanUrl.isNullOrBlank()) {
+            "Nhập Key từ ĐT (cùng Wi-Fi):\nMở trình duyệt → $lanUrl"
+        } else {
+            "Không mở được cổng Wi-Fi (hãy kiểm tra kết nối mạng)."
         }
 
-        // Duck volume
-        val duckPct = (prefs.duckVolume * 100).toInt().coerceIn(0, 100)
-        binding.seekDuck.progress = duckPct
-        binding.tvDuckLabel.text = "Âm lượng phim khi AI nói (Ducking): $duckPct%"
+        loadPrefsIntoUi()
+
         binding.seekDuck.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
                 binding.tvDuckLabel.text = "Âm lượng phim khi AI nói (Ducking): $progress%"
@@ -51,10 +57,6 @@ class SettingsDialog(
             override fun onStopTrackingTouch(sb: SeekBar?) {}
         })
 
-        // Rate: 0.75x .. 1.60x mapped to 0 .. 85
-        val rateProgress = ((prefs.baseSpeechRate - 0.75f) * 100f).toInt().coerceIn(0, 85)
-        binding.seekRate.progress = rateProgress
-        binding.tvRateLabel.text = String.format(Locale.US, "Tốc độ đọc cơ bản: %.2fx", prefs.baseSpeechRate)
         binding.seekRate.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
                 val rate = 0.75f + progress / 100f
@@ -63,13 +65,6 @@ class SettingsDialog(
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) {}
         })
-
-        binding.cbAutoSearch.isChecked = prefs.autoSearchSub
-        binding.cbShowSubText.isChecked = prefs.showSubtitleText
-
-        binding.etSubDlKey.setText(prefs.subDlApiKey)
-        binding.etOpenSubKey.setText(prefs.openSubtitlesApiKey)
-        binding.etGeminiKey.setText(prefs.geminiApiKey)
 
         binding.btnCancelSettings.setOnClickListener { dismiss() }
         binding.btnSaveSettings.setOnClickListener {
@@ -97,5 +92,34 @@ class SettingsDialog(
             onSaved?.invoke()
             dismiss()
         }
+    }
+
+    private fun loadPrefsIntoUi() {
+        when {
+            prefs.ttsEngine == "system" -> binding.rbSystemTts.isChecked = true
+            prefs.edgeVoice == PrefsManager.VOICE_NAM_MINH -> binding.rbNamMinh.isChecked = true
+            else -> binding.rbHoaiMy.isChecked = true
+        }
+
+        val duckPct = (prefs.duckVolume * 100).toInt().coerceIn(0, 100)
+        binding.seekDuck.progress = duckPct
+        binding.tvDuckLabel.text = "Âm lượng phim khi AI nói (Ducking): $duckPct%"
+
+        val rateProgress = ((prefs.baseSpeechRate - 0.75f) * 100f).toInt().coerceIn(0, 85)
+        binding.seekRate.progress = rateProgress
+        binding.tvRateLabel.text = String.format(Locale.US, "Tốc độ đọc cơ bản: %.2fx", prefs.baseSpeechRate)
+
+        binding.cbAutoSearch.isChecked = prefs.autoSearchSub
+        binding.cbShowSubText.isChecked = prefs.showSubtitleText
+
+        binding.etSubDlKey.setText(prefs.subDlApiKey)
+        binding.etOpenSubKey.setText(prefs.openSubtitlesApiKey)
+        binding.etGeminiKey.setText(prefs.geminiApiKey)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        lanServer?.release()
+        lanServer = null
     }
 }

@@ -19,6 +19,18 @@
             android:textStyle="bold" />
 
         <TextView
+            android:id="@+id/tvLanConfigUrl"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="#0C4A6E"
+            android:padding="10dp"
+            android:text="Nhập key từ ĐT (cùng Wi-Fi): đang khởi động…"
+            android:textColor="#E0F2FE"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"

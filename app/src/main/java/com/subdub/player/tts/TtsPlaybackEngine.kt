@@ -73,6 +73,7 @@ class TtsPlaybackEngine(
 
     fun reset() {
         lastSpokenCueIndex = -1
+        lastRawText = ""
         stopCurrent()
         prefetchJobs.values.forEach { it.cancel() }
         prefetchJobs.clear()
@@ -106,6 +107,29 @@ class TtsPlaybackEngine(
 
         val cue = cues[activeIndex]
         speakCue(cue)
+    }
+
+    private var lastRawText: String = ""
+
+    /**
+     * Speaks embedded subtitle text emitted directly by ExoPlayer's onCues callback
+     * when no external .srt file is loaded (zero API key needed).
+     */
+    fun speakEmbeddedText(rawText: String) {
+        if (!prefs.aiDubEnabled) return
+        val clean = com.subdub.player.subtitle.SrtParser.cleanForSpeech(rawText)
+        if (clean.isBlank() || clean == lastRawText) return
+        lastRawText = clean
+        val estDurationMs = (clean.length * 65L).coerceIn(1400L, 6500L)
+        speakCue(
+            SubtitleCue(
+                index = -1,
+                startMs = 0L,
+                endMs = estDurationMs,
+                rawText = rawText,
+                cleanText = clean
+            )
+        )
     }
 
     private fun prefetchUpcoming(cues: List<SubtitleCue>, startIndex: Int, count: Int) {

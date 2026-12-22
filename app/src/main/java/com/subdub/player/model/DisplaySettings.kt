@@ -17,20 +17,20 @@ data class DisplaySettings(
 ) {
     companion object {
         const val MODE_FIT = 0
-        const val MODE_FILL = 1
-        const val MODE_ZOOM = 2
-        const val MODE_STRETCH_16_9 = 3
-        const val MODE_STRETCH_4_3 = 4
-        const val MODE_CUSTOM = 5
+        const val MODE_STRETCH_16_9 = 1
+        const val MODE_STRETCH_21_9 = 2
+        const val MODE_STRETCH_4_3 = 3
+        const val MODE_FILL = 4
+        const val MODE_ZOOM = 5
 
         fun modeLabel(mode: Int): String = when (mode) {
-            MODE_FIT -> "Vừa khung (Fit)"
+            MODE_FIT -> "Exo chuẩn (Fit)"
+            MODE_STRETCH_16_9 -> "Khóa chuẩn 16:9"
+            MODE_STRETCH_21_9 -> "Khóa 21:9"
+            MODE_STRETCH_4_3 -> "Khóa 4:3"
             MODE_FILL -> "Lấp đầy (Fill)"
             MODE_ZOOM -> "Phóng to (Zoom)"
-            MODE_STRETCH_16_9 -> "Ép 16:9"
-            MODE_STRETCH_4_3 -> "Ép 4:3"
-            MODE_CUSTOM -> "Tùy chỉnh TV"
-            else -> "Vừa khung (Fit)"
+            else -> "Exo chuẩn (Fit)"
         }
     }
 }

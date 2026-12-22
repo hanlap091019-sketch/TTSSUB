@@ -261,6 +261,21 @@
                         android:textSize="12sp" />
 
                     <Button
+                        android:id="@+id/btnPickSrt"
+                        android:layout_width="wrap_content"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="6dp"
+                        android:background="@drawable/btn_focus_bg"
+                        android:focusable="true"
+                        android:minWidth="0dp"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="10dp"
+                        android:text="Mở .srt"
+                        android:textAllCaps="false"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12sp" />
+
+                    <Button
                         android:id="@+id/btnSubMinus"
                         android:layout_width="wrap_content"
                         android:layout_height="40dp"
