@@ -129,9 +129,14 @@ class PlayerActivity : AppCompatActivity() {
         handlePlayerIntent(intent)
     }
 
+    private data class MirrorEntry(val name: String, val url: String)
+
     private var hasRetriedAsHls = false
     private var currentUri: Uri? = null
     private var currentHeaders: Map<String, String> = emptyMap()
+    private var mirrorList: List<MirrorEntry> = emptyList()
+    private var currentMirrorIndex: Int = 0
+    private var autoFailedMirrorsCount: Int = 0
 
     private fun handlePlayerIntent(intent: Intent) {
         val uri = intent.data ?: run {
@@ -140,16 +145,38 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         hasRetriedAsHls = false
-        currentUri = uri
-        videoTitle = extractTitle(intent, uri)
-        cleanQuery = subRepo.extractCleanQuery(videoTitle)
-        binding.tvPlayerTitle.text = videoTitle.ifBlank { uri.lastPathSegment ?: "Đang phát" }
+        mirrorList = emptyList()
+        currentMirrorIndex = 0
+        autoFailedMirrorsCount = 0
+        binding.btnSwitchServer.visibility = View.GONE
 
         val headers = extractHeaders(intent)
         currentHeaders = headers
 
-        val detectedMime = detectMimeType(uri, intent.type)
-        initPlayer(uri, headers, forcedMimeType = detectedMime)
+        // CloudStream "Play in m3u8 player" sends a local content://.../mirrorlist*.m3u8 file
+        // containing #EXTINF:0,<Server Name>\nhttps://... stream links (NOT raw .ts segments!).
+        val parsedMirrors = parseCloudStreamMirrorList(uri)
+        if (parsedMirrors.isNotEmpty()) {
+            mirrorList = parsedMirrors
+            val intentTitle = extractTitle(intent, uri)
+            videoTitle = if (intentTitle.contains("mirrorlist", ignoreCase = true) || intentTitle.isBlank()) {
+                parsedMirrors.first().name
+            } else {
+                intentTitle
+            }
+            cleanQuery = subRepo.extractCleanQuery(videoTitle)
+            if (parsedMirrors.size > 1) {
+                binding.btnSwitchServer.visibility = View.VISIBLE
+            }
+            playMirrorAt(0)
+        } else {
+            currentUri = uri
+            videoTitle = extractTitle(intent, uri)
+            cleanQuery = subRepo.extractCleanQuery(videoTitle)
+            binding.tvPlayerTitle.text = videoTitle.ifBlank { uri.lastPathSegment ?: "Đang phát" }
+            val detectedMime = detectMimeType(uri, intent.type)
+            initPlayer(uri, headers, forcedMimeType = detectedMime)
+        }
 
         // 1) Check if caller (Stremio / Nuvio / MX) passed subtitle URI(s)
         val passedSubUri = extractSubtitleUri(intent)
@@ -163,6 +190,91 @@ class PlayerActivity : AppCompatActivity() {
         } else if (prefs.subDlApiKey.isBlank() && prefs.openSubtitlesApiKey.isBlank()) {
             showBadge("Chưa có sub -> bấm [Tìm Sub] hoặc nhập API key")
         }
+    }
+
+    private fun parseCloudStreamMirrorList(uri: Uri): List<MirrorEntry> {
+        val scheme = uri.scheme?.lowercase(Locale.US) ?: return emptyList()
+        if (scheme != "content" && scheme != "file") return emptyList()
+
+        val text = runCatching {
+            contentResolver.openInputStream(uri)?.bufferedReader()?.use { reader ->
+                val buf = CharArray(65536)
+                val n = reader.read(buf)
+                if (n > 0) String(buf, 0, n) else ""
+            }
+        }.getOrNull().orEmpty()
+
+        if (!text.trimStart().startsWith("#EXTM3U")) return emptyList()
+
+        val mirrors = mutableListOf<MirrorEntry>()
+        var pendingName: String? = null
+        var hasZeroDurationInf = false
+
+        for (rawLine in text.lines()) {
+            val line = rawLine.trim()
+            if (line.isEmpty()) continue
+            if (line.startsWith("#EXTINF:", ignoreCase = true)) {
+                val afterColon = line.substringAfter(":")
+                val durationPart = afterColon.substringBefore(",").trim()
+                val durVal = durationPart.toDoubleOrNull()
+                if (durVal == null || durVal <= 0.0) {
+                    hasZeroDurationInf = true
+                }
+                pendingName = afterColon.substringAfter(",", "").trim().ifBlank { null }
+            } else if (!line.startsWith("#")) {
+                if (line.startsWith("http://", ignoreCase = true) || line.startsWith("https://", ignoreCase = true)) {
+                    mirrors.add(
+                        MirrorEntry(
+                            name = pendingName ?: "Server ${mirrors.size + 1}",
+                            url = line
+                        )
+                    )
+                }
+                pendingName = null
+            }
+        }
+
+        // Only treat as a mirrorlist if it uses #EXTINF:0/-1 (CloudStream/IPTV playlist) or points to .m3u8/.mp4/.mkv
+        val pointsToStreams = mirrors.any { m ->
+            val u = m.url.lowercase(Locale.US)
+            u.contains(".m3u8") || u.contains(".mp4") || u.contains(".mkv") || u.contains(".mpd")
+        }
+        return if (mirrors.isNotEmpty() && (hasZeroDurationInf || pointsToStreams)) {
+            mirrors
+        } else {
+            emptyList()
+        }
+    }
+
+    private fun playMirrorAt(index: Int) {
+        if (index !in mirrorList.indices) return
+        currentMirrorIndex = index
+        hasRetriedAsHls = false
+        val entry = mirrorList[index]
+        val mirrorUri = Uri.parse(entry.url)
+        currentUri = mirrorUri
+        binding.btnSwitchServer.text = "Server ${index + 1}/${mirrorList.size}"
+        binding.tvPlayerTitle.text = "${entry.name} (${index + 1}/${mirrorList.size})"
+        showBadge("Đang mở: ${entry.name}")
+        val detectedMime = detectMimeType(mirrorUri, null)
+        initPlayer(mirrorUri, currentHeaders, forcedMimeType = detectedMime)
+    }
+
+    private fun showMirrorPickerDialog() {
+        if (mirrorList.isEmpty()) return
+        val labels = mirrorList.mapIndexed { idx, m ->
+            val prefix = if (idx == currentMirrorIndex) "▶ " else ""
+            "$prefix${idx + 1}. ${m.name}"
+        }.toTypedArray()
+
+        AlertDialog.Builder(this)
+            .setTitle("Chọn nguồn phát (${mirrorList.size} server)")
+            .setItems(labels) { _, which ->
+                autoFailedMirrorsCount = 0
+                playMirrorAt(which)
+            }
+            .setNegativeButton("Đóng", null)
+            .show()
     }
 
     private fun detectMimeType(uri: Uri, intentType: String?): String? {
@@ -320,6 +432,15 @@ class PlayerActivity : AppCompatActivity() {
                             return
                         }
 
+                        // Auto-failover to next CloudStream mirror if available
+                        if (mirrorList.size > 1 && autoFailedMirrorsCount < mirrorList.size - 1) {
+                            autoFailedMirrorsCount++
+                            val nextIdx = (currentMirrorIndex + 1) % mirrorList.size
+                            showBadge("Server ${currentMirrorIndex + 1} lỗi -> chuyển Server ${nextIdx + 1}...")
+                            playMirrorAt(nextIdx)
+                            return
+                        }
+
                         showPlaybackErrorDialog(error, uri, finalHeaders, ua)
                     }
                 })
@@ -338,32 +459,44 @@ class PlayerActivity : AppCompatActivity() {
         val codeName = error.errorCodeName
         val causeName = error.cause?.javaClass?.simpleName.orEmpty()
         val causeMsg = error.cause?.message.orEmpty()
-        val baseInfo = buildString {
+        var latestLogText = buildString {
             append("Mã lỗi: $codeName (${error.errorCode})\n")
             if (causeName.isNotBlank() || causeMsg.isNotBlank()) {
                 append("Chi tiết: $causeName: $causeMsg\n")
             }
             append("URL: ${uri.toString().take(180)}\n")
-            append("Đang kiểm tra phản hồi server...")
+            if (uri.scheme == "http" || uri.scheme == "https") {
+                append("Đang kiểm tra phản hồi server...")
+            }
         }
 
-        val dialog = AlertDialog.Builder(this)
+        val builder = AlertDialog.Builder(this)
             .setTitle("Không phát được video")
-            .setMessage(baseInfo)
-            .setPositiveButton("Thử HLS") { _, _ ->
-                initPlayer(uri, currentHeaders, forcedMimeType = MimeTypes.APPLICATION_M3U8)
-            }
-            .setNeutralButton("Thử Progressive") { _, _ ->
-                initPlayer(uri, currentHeaders, forcedMimeType = null, forceProgressive = true)
+            .setMessage(latestLogText)
+            .setNeutralButton("Copy lỗi") { _, _ ->
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("SubDub Error", latestLogText))
+                showBadge("Đã copy log lỗi!")
             }
             .setNegativeButton("Đóng", null)
-            .create()
+
+        if (mirrorList.size > 1) {
+            builder.setPositiveButton("Đổi Server") { _, _ ->
+                showMirrorPickerDialog()
+            }
+        } else {
+            builder.setPositiveButton("Thử HLS") { _, _ ->
+                initPlayer(uri, currentHeaders, forcedMimeType = MimeTypes.APPLICATION_M3U8)
+            }
+        }
+
+        val dialog = builder.create()
         dialog.show()
 
         if (uri.scheme == "http" || uri.scheme == "https") {
             lifecycleScope.launch {
                 val probe = probeStreamUrl(uri.toString(), headers, userAgent)
-                val fullText = buildString {
+                latestLogText = buildString {
                     append("Mã lỗi: $codeName (${error.errorCode})\n")
                     if (causeName.isNotBlank() || causeMsg.isNotBlank()) {
                         append("Chi tiết: $causeName: $causeMsg\n")
@@ -372,13 +505,7 @@ class PlayerActivity : AppCompatActivity() {
                     append(probe)
                 }
                 if (dialog.isShowing) {
-                    dialog.setMessage(fullText)
-                    dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnLongClickListener {
-                        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        cm.setPrimaryClip(ClipData.newPlainText("SubDub Error", fullText))
-                        showBadge("Đã copy log lỗi!")
-                        true
-                    }
+                    dialog.setMessage(latestLogText)
                 }
             }
         }
@@ -440,6 +567,11 @@ class PlayerActivity : AppCompatActivity() {
                 if (it.isPlaying) it.pause() else it.play()
             }
             resetHideTimer()
+        }
+
+        binding.btnSwitchServer.setOnClickListener {
+            handler.removeCallbacks(hideOverlayRunnable)
+            showMirrorPickerDialog()
         }
 
         binding.btnToggleAiDub.setOnClickListener {
