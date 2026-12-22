@@ -18,6 +18,7 @@ import androidx.annotation.OptIn
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
@@ -26,6 +27,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import com.subdub.player.data.PrefsManager
@@ -115,18 +117,27 @@ class PlayerActivity : AppCompatActivity() {
         handlePlayerIntent(intent)
     }
 
+    private var hasRetriedAsHls = false
+    private var currentUri: Uri? = null
+    private var currentHeaders: Map<String, String> = emptyMap()
+
     private fun handlePlayerIntent(intent: Intent) {
         val uri = intent.data ?: run {
             showBadge("Không nhận được link video!")
             return
         }
 
+        hasRetriedAsHls = false
+        currentUri = uri
         videoTitle = extractTitle(intent, uri)
         cleanQuery = subRepo.extractCleanQuery(videoTitle)
         binding.tvPlayerTitle.text = videoTitle.ifBlank { uri.lastPathSegment ?: "Đang phát" }
 
         val headers = extractHeaders(intent)
-        initPlayer(uri, headers)
+        currentHeaders = headers
+
+        val detectedMime = detectMimeType(uri, intent.type)
+        initPlayer(uri, headers, forcedMimeType = detectedMime)
 
         // 1) Check if caller (Stremio / Nuvio / MX) passed subtitle URI(s)
         val passedSubUri = extractSubtitleUri(intent)
@@ -142,32 +153,73 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
-    private fun initPlayer(uri: Uri, headers: Map<String, String>) {
+    private fun detectMimeType(uri: Uri, intentType: String?): String? {
+        val type = intentType?.lowercase(Locale.US).orEmpty()
+        val raw = uri.toString().lowercase(Locale.US)
+        return when {
+            type.contains("mpegurl") || type.contains("hls") -> MimeTypes.APPLICATION_M3U8
+            type.contains("dash") -> MimeTypes.APPLICATION_MPD
+            type.contains("smoothstreaming") -> MimeTypes.APPLICATION_SS
+            raw.contains(".m3u8") || raw.contains("/m3u8") || raw.contains("format=m3u8") || raw.contains("type=m3u8") ->
+                MimeTypes.APPLICATION_M3U8
+            raw.contains(".mpd") -> MimeTypes.APPLICATION_MPD
+            raw.contains(".ism/manifest") -> MimeTypes.APPLICATION_SS
+            else -> null
+        }
+    }
+
+    private fun initPlayer(
+        uri: Uri,
+        headers: Map<String, String>,
+        forcedMimeType: String? = null
+    ) {
         releasePlayer()
 
         val okClient = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(25, TimeUnit.SECONDS)
             .followRedirects(true)
+            .followSslRedirects(true)
             .build()
 
+        val uaEntry = headers.entries.firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }
+        val ua = uaEntry?.value
+            ?: "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+
+        val finalHeaders = LinkedHashMap<String, String>()
+        finalHeaders.putAll(headers)
+        if (finalHeaders.keys.none { it.equals("Accept", ignoreCase = true) }) {
+            finalHeaders["Accept"] = "*/*"
+        }
+
         val httpFactory = OkHttpDataSource.Factory(okClient).apply {
-            val ua = headers["User-Agent"] ?: "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36"
             setUserAgent(ua)
-            if (headers.isNotEmpty()) {
-                setDefaultRequestProperties(headers)
+            if (finalHeaders.isNotEmpty()) {
+                setDefaultRequestProperties(finalHeaders)
             }
         }
 
         val dataSourceFactory = DefaultDataSource.Factory(this, httpFactory)
-        val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
+
+        val mediaItemBuilder = MediaItem.Builder().setUri(uri)
+        if (!forcedMimeType.isNullOrBlank()) {
+            mediaItemBuilder.setMimeType(forcedMimeType)
+        }
+        val mediaItem = mediaItemBuilder.build()
+
+        val mediaSource = if (forcedMimeType == MimeTypes.APPLICATION_M3U8) {
+            HlsMediaSource.Factory(dataSourceFactory)
+                .setAllowChunklessPreparation(true)
+                .createMediaSource(mediaItem)
+        } else {
+            DefaultMediaSourceFactory(dataSourceFactory).createMediaSource(mediaItem)
+        }
 
         player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(mediaSourceFactory)
             .build()
             .also { exo ->
                 binding.playerView.player = exo
-                exo.setMediaItem(MediaItem.fromUri(uri))
+                exo.setMediaSource(mediaSource)
                 exo.prepare()
                 exo.playWhenReady = true
                 exo.addListener(object : Player.Listener {
@@ -212,7 +264,23 @@ class PlayerActivity : AppCompatActivity() {
                     }
 
                     override fun onPlayerError(error: PlaybackException) {
-                        showBadge("Lỗi phát: ${error.errorCodeName}")
+                        val isParsingError = error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
+                            error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED ||
+                            error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED ||
+                            error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED
+
+                        // Many CloudStream HLS links omit .m3u8 extension or return text/plain -> retry forcing HLS!
+                        if (isParsingError && !hasRetriedAsHls && forcedMimeType != MimeTypes.APPLICATION_M3U8) {
+                            hasRetriedAsHls = true
+                            showBadge("Đang thử lại ở chế độ HLS (.m3u8)...")
+                            currentUri?.let { retryUri ->
+                                initPlayer(retryUri, currentHeaders, forcedMimeType = MimeTypes.APPLICATION_M3U8)
+                            }
+                            return
+                        }
+
+                        val detail = error.cause?.message?.take(60)?.let { " ($it)" }.orEmpty()
+                        showBadge("Lỗi phát: ${error.errorCodeName}$detail")
                     }
                 })
             }
@@ -555,12 +623,21 @@ class PlayerActivity : AppCompatActivity() {
                 i += 2
             }
         }
-        // Bundle style
+        // Bundle style (standard Android & some CloudStream/Nuvio forks)
         intent.getBundleExtra("android.media.intent.extra.HTTP_HEADERS")?.let { b ->
             for (key in b.keySet()) {
                 b.getString(key)?.let { map[key] = it }
             }
         }
+        intent.getBundleExtra("headers")?.let { b ->
+            for (key in b.keySet()) {
+                b.getString(key)?.let { map[key] = it }
+            }
+        }
+        // Common single-key extras
+        intent.getStringExtra("referer")?.takeIf { it.isNotBlank() }?.let { map.putIfAbsent("Referer", it) }
+        intent.getStringExtra("origin")?.takeIf { it.isNotBlank() }?.let { map.putIfAbsent("Origin", it) }
+        intent.getStringExtra("user_agent")?.takeIf { it.isNotBlank() }?.let { map.putIfAbsent("User-Agent", it) }
         return map
     }
 
