@@ -1,0 +1,214 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/panel_bg">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="18dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Chỉnh Màn Hình / Fix TV kéo ngang &amp; lệch phải"
+            android:textColor="@color/accent"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <!-- Quick Presets -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnPresetNormal"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_weight="1"
+                android:background="@drawable/btn_focus_bg"
+                android:focusable="true"
+                android:text="Mặc định"
+                android:textAllCaps="false"
+                android:textColor="@color/text_primary"
+                android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/btnPresetFixStretch"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:background="@drawable/btn_focus_bg"
+                android:focusable="true"
+                android:text="Fix kéo ngang"
+                android:textAllCaps="false"
+                android:textColor="@color/accent_warm"
+                android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/btnPresetFixRight"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:background="@drawable/btn_focus_bg"
+                android:focusable="true"
+                android:text="Fix lệch phải"
+                android:textAllCaps="false"
+                android:textColor="@color/success"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <!-- Scale Mode -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Chế độ khung hình"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/btnCycleMode"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:background="@drawable/btn_focus_bg"
+                android:focusable="true"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:text="Vừa khung (Fit)"
+                android:textAllCaps="false"
+                android:textColor="@color/accent"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <!-- Scale X -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/tvScaleX"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Co/giãn ngang (scaleX): 1.00"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp" />
+
+            <Button android:id="@+id/btnScaleXMinus" android:layout_width="44dp" android:layout_height="36dp" android:background="@drawable/btn_focus_bg" android:focusable="true" android:text="-" android:textColor="@color/text_primary" />
+            <Button android:id="@+id/btnScaleXPlus" android:layout_width="44dp" android:layout_height="36dp" android:layout_marginStart="6dp" android:background="@drawable/btn_focus_bg" android:focusable="true" android:text="+" android:textColor="@color/text_primary" />
+        </LinearLayout>
+
+        <!-- Scale Y -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/tvScaleY"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Co/giãn dọc (scaleY): 1.00"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp" />
+
+            <Button android:id="@+id/btnScaleYMinus" android:layout_width="44dp" android:layout_height="36dp" android:background="@drawable/btn_focus_bg" android:focusable="true" android:text="-" android:textColor="@color/text_primary" />
+            <Button android:id="@+id/btnScaleYPlus" android:layout_width="44dp" android:layout_height="36dp" android:layout_marginStart="6dp" android:background="@drawable/btn_focus_bg" android:focusable="true" android:text="+" android:textColor="@color/text_primary" />
+        </LinearLayout>
+
+        <!-- Offset X -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/tvOffsetX"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Dịch ngang (trái/phải): 0 px"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp" />
+
+            <Button android:id="@+id/btnOffsetXMinus" android:layout_width="44dp" android:layout_height="36dp" android:background="@drawable/btn_focus_bg" android:focusable="true" android:text="←" android:textColor="@color/text_primary" />
+            <Button android:id="@+id/btnOffsetXPlus" android:layout_width="44dp" android:layout_height="36dp" android:layout_marginStart="6dp" android:background="@drawable/btn_focus_bg" android:focusable="true" android:text="→" android:textColor="@color/text_primary" />
+        </LinearLayout>
+
+        <!-- Right Margin / Overscan -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/tvPadRight"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Cắt lề phải (overscan): 0 px"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp" />
+
+            <Button android:id="@+id/btnPadRightMinus" android:layout_width="44dp" android:layout_height="36dp" android:background="@drawable/btn_focus_bg" android:focusable="true" android:text="-" android:textColor="@color/text_primary" />
+            <Button android:id="@+id/btnPadRightPlus" android:layout_width="44dp" android:layout_height="36dp" android:layout_marginStart="6dp" android:background="@drawable/btn_focus_bg" android:focusable="true" android:text="+" android:textColor="@color/text_primary" />
+        </LinearLayout>
+
+        <!-- Offset Y -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/tvOffsetY"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Dịch dọc (lên/xuống): 0 px"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp" />
+
+            <Button android:id="@+id/btnOffsetYMinus" android:layout_width="44dp" android:layout_height="36dp" android:background="@drawable/btn_focus_bg" android:focusable="true" android:text="↑" android:textColor="@color/text_primary" />
+            <Button android:id="@+id/btnOffsetYPlus" android:layout_width="44dp" android:layout_height="36dp" android:layout_marginStart="6dp" android:background="@drawable/btn_focus_bg" android:focusable="true" android:text="↓" android:textColor="@color/text_primary" />
+        </LinearLayout>
+
+        <!-- Close / Save -->
+        <Button
+            android:id="@+id/btnSaveDisplay"
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:layout_marginTop="16dp"
+            android:background="@drawable/btn_focus_bg"
+            android:focusable="true"
+            android:text="Lưu &amp; Đóng"
+            android:textAllCaps="false"
+            android:textColor="@color/accent" />
+    </LinearLayout>
+</ScrollView>

@@ -1,0 +1,655 @@
+package com.subdub.player.ui
+
+import android.animation.ValueAnimator
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.Parcelable
+import android.view.KeyEvent
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.widget.SeekBar
+import androidx.annotation.OptIn
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.AspectRatioFrameLayout
+import com.subdub.player.data.PrefsManager
+import com.subdub.player.databinding.ActivityPlayerBinding
+import com.subdub.player.model.DisplaySettings
+import com.subdub.player.model.SubtitleCue
+import com.subdub.player.model.SubtitleResult
+import com.subdub.player.subtitle.GeminiTranslator
+import com.subdub.player.subtitle.SrtParser
+import com.subdub.player.subtitle.SubtitleRepository
+import com.subdub.player.tts.TtsPlaybackEngine
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+
+@OptIn(UnstableApi::class)
+class PlayerActivity : AppCompatActivity() {
+
+    private lateinit var binding: ActivityPlayerBinding
+    private lateinit var prefs: PrefsManager
+    private lateinit var subRepo: SubtitleRepository
+    private lateinit var geminiTranslator: GeminiTranslator
+    private lateinit var ttsEngine: TtsPlaybackEngine
+
+    private var player: ExoPlayer? = null
+    private var volumeAnimator: ValueAnimator? = null
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var isSeeking = false
+    private var videoTitle: String = ""
+    private var cleanQuery: String = ""
+
+    private var subtitleCues: List<SubtitleCue> = emptyList()
+    private var subtitleOffsetMs: Long = 0L
+    private var lastDisplayedCueIndex = -1
+
+    private val syncRunnable = object : Runnable {
+        override fun run() {
+            updatePlaybackAndSubSync()
+            handler.postDelayed(this, 120L)
+        }
+    }
+
+    private val hideOverlayRunnable = Runnable {
+        hideControls()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        binding = ActivityPlayerBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+
+        hideSystemBars()
+
+        prefs = PrefsManager(this)
+        subRepo = SubtitleRepository(prefs)
+        geminiTranslator = GeminiTranslator(prefs)
+        ttsEngine = TtsPlaybackEngine(
+            context = this,
+            prefs = prefs,
+            onDuckChanged = { duck -> animateVolumeDuck(duck) },
+            onStatusMessage = { msg -> showBadge(msg) }
+        )
+
+        setupControls()
+        applyDisplaySettings(prefs.getDisplaySettings())
+        handlePlayerIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        ttsEngine.reset()
+        subtitleCues = emptyList()
+        subtitleOffsetMs = 0L
+        lastDisplayedCueIndex = -1
+        handlePlayerIntent(intent)
+    }
+
+    private fun handlePlayerIntent(intent: Intent) {
+        val uri = intent.data ?: run {
+            showBadge("Không nhận được link video!")
+            return
+        }
+
+        videoTitle = extractTitle(intent, uri)
+        cleanQuery = subRepo.extractCleanQuery(videoTitle)
+        binding.tvPlayerTitle.text = videoTitle.ifBlank { uri.lastPathSegment ?: "Đang phát" }
+
+        val headers = extractHeaders(intent)
+        initPlayer(uri, headers)
+
+        // 1) Check if caller (Stremio / Nuvio / MX) passed subtitle URI(s)
+        val passedSubUri = extractSubtitleUri(intent)
+        if (passedSubUri != null) {
+            loadSubtitleFromUri(passedSubUri)
+        } else if (prefs.autoSearchSub && cleanQuery.isNotBlank() &&
+            (prefs.subDlApiKey.isNotBlank() || prefs.openSubtitlesApiKey.isNotBlank())
+        ) {
+            // 2) CloudStream doesn't pass sub link -> auto search SubDL / OpenSubtitles
+            autoSearchAndLoadSubtitle(cleanQuery)
+        } else if (prefs.subDlApiKey.isBlank() && prefs.openSubtitlesApiKey.isBlank()) {
+            showBadge("Chưa có sub -> bấm [Tìm Sub] hoặc nhập API key")
+        }
+    }
+
+    private fun initPlayer(uri: Uri, headers: Map<String, String>) {
+        releasePlayer()
+
+        val okClient = OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .build()
+
+        val httpFactory = OkHttpDataSource.Factory(okClient).apply {
+            val ua = headers["User-Agent"] ?: "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36"
+            setUserAgent(ua)
+            if (headers.isNotEmpty()) {
+                setDefaultRequestProperties(headers)
+            }
+        }
+
+        val dataSourceFactory = DefaultDataSource.Factory(this, httpFactory)
+        val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
+
+        player = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(mediaSourceFactory)
+            .build()
+            .also { exo ->
+                binding.playerView.player = exo
+                exo.setMediaItem(MediaItem.fromUri(uri))
+                exo.prepare()
+                exo.playWhenReady = true
+                exo.addListener(object : Player.Listener {
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        binding.progressLoading.visibility =
+                            if (playbackState == Player.STATE_BUFFERING) View.VISIBLE else View.GONE
+                    }
+
+                    override fun onIsPlayingChanged(isPlaying: Boolean) {
+                        binding.btnPlayPause.text = if (isPlaying) "Tạm dừng" else "Phát"
+                        if (!isPlaying) ttsEngine.stopCurrent()
+                    }
+
+                    override fun onPlayerError(error: PlaybackException) {
+                        showBadge("Lỗi phát: ${error.errorCodeName}")
+                    }
+                })
+            }
+
+        handler.removeCallbacks(syncRunnable)
+        handler.post(syncRunnable)
+    }
+
+    private fun setupControls() {
+        updateAiButtonLabel()
+        updateOffsetLabel()
+
+        binding.rootFrame.setOnClickListener {
+            toggleControls()
+        }
+
+        binding.btnBack.setOnClickListener { finish() }
+
+        binding.btnRewind.setOnClickListener {
+            seekBy(-10_000L)
+            resetHideTimer()
+        }
+
+        binding.btnForward.setOnClickListener {
+            seekBy(10_000L)
+            resetHideTimer()
+        }
+
+        binding.btnPlayPause.setOnClickListener {
+            player?.let {
+                if (it.isPlaying) it.pause() else it.play()
+            }
+            resetHideTimer()
+        }
+
+        binding.btnToggleAiDub.setOnClickListener {
+            prefs.aiDubEnabled = !prefs.aiDubEnabled
+            if (!prefs.aiDubEnabled) {
+                ttsEngine.stopCurrent()
+            } else {
+                ttsEngine.reset()
+            }
+            updateAiButtonLabel()
+            showBadge(if (prefs.aiDubEnabled) "Đã BẬT AI đọc phụ đề" else "Đã TẮT AI đọc phụ đề")
+            resetHideTimer()
+        }
+
+        binding.btnSearchSub.setOnClickListener {
+            handler.removeCallbacks(hideOverlayRunnable)
+            SubtitleSearchDialog(
+                context = this,
+                scope = lifecycleScope,
+                prefs = prefs,
+                repository = subRepo,
+                initialQuery = cleanQuery,
+                onPickSubtitle = { res -> loadSubtitleResult(res) },
+                onRequestTranslate = { translateCurrentSubtitleWithGemini() }
+            ).show()
+        }
+
+        binding.btnSubMinus.setOnClickListener {
+            subtitleOffsetMs -= 500L
+            lastDisplayedCueIndex = -1
+            ttsEngine.reset()
+            updateOffsetLabel()
+            resetHideTimer()
+        }
+
+        binding.btnSubPlus.setOnClickListener {
+            subtitleOffsetMs += 500L
+            lastDisplayedCueIndex = -1
+            ttsEngine.reset()
+            updateOffsetLabel()
+            resetHideTimer()
+        }
+
+        binding.btnDisplayFix.setOnClickListener {
+            handler.removeCallbacks(hideOverlayRunnable)
+            DisplayAdjustDialog(this, prefs) { newSettings ->
+                applyDisplaySettings(newSettings)
+            }.show()
+        }
+
+        binding.btnPlayerSettings.setOnClickListener {
+            handler.removeCallbacks(hideOverlayRunnable)
+            SettingsDialog(this, prefs) {
+                ttsEngine.reset()
+                updateAiButtonLabel()
+                showBadge("Đã lưu cài đặt")
+            }.show()
+        }
+
+        binding.seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) {
+                    val dur = player?.duration ?: 0L
+                    if (dur > 0) {
+                        val pos = (dur * progress) / 1000L
+                        binding.tvCurrentTime.text = formatTime(pos)
+                    }
+                }
+            }
+
+            override fun onStartTrackingTouch(sb: SeekBar?) {
+                isSeeking = true
+                handler.removeCallbacks(hideOverlayRunnable)
+            }
+
+            override fun onStopTrackingTouch(sb: SeekBar?) {
+                isSeeking = false
+                val dur = player?.duration ?: 0L
+                val progress = sb?.progress ?: 0
+                if (dur > 0) {
+                    player?.seekTo((dur * progress) / 1000L)
+                    ttsEngine.reset()
+                }
+                resetHideTimer()
+            }
+        })
+    }
+
+    /**
+     * Core TV horizontal stretch / skew / right-edge offset fix.
+     * Uses padding on parent container (overscan) + TextureView hardware transforms.
+     */
+    private fun applyDisplaySettings(s: DisplaySettings) {
+        binding.videoBoundsContainer.setPadding(
+            s.padLeftPx,
+            s.padTopPx,
+            s.padRightPx,
+            s.padBottomPx
+        )
+
+        binding.playerView.resizeMode = when (s.scaleMode) {
+            DisplaySettings.MODE_FILL -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+            DisplaySettings.MODE_ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            DisplaySettings.MODE_STRETCH_16_9 -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+            DisplaySettings.MODE_STRETCH_4_3 -> AspectRatioFrameLayout.RESIZE_MODE_FIXED_HEIGHT
+            else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+        }
+
+        val effectiveScaleX = when (s.scaleMode) {
+            DisplaySettings.MODE_STRETCH_4_3 -> s.scaleX * 0.75f
+            else -> s.scaleX
+        }
+
+        binding.playerView.scaleX = effectiveScaleX
+        binding.playerView.scaleY = s.scaleY
+        binding.playerView.translationX = s.offsetX.toFloat()
+        binding.playerView.translationY = s.offsetY.toFloat()
+
+        // Keep subtitles inside the corrected visual area
+        binding.tvSubtitleOverlay.translationX = (s.offsetX - s.padRightPx / 2f)
+    }
+
+    private fun updatePlaybackAndSubSync() {
+        val exo = player ?: return
+        val pos = exo.currentPosition.coerceAtLeast(0L)
+        val dur = exo.duration.coerceAtLeast(0L)
+
+        if (!isSeeking && dur > 0L) {
+            binding.seekBar.progress = ((pos * 1000L) / dur).toInt().coerceIn(0, 1000)
+            binding.tvCurrentTime.text = formatTime(pos)
+            binding.tvTotalTime.text = formatTime(dur)
+        }
+
+        if (subtitleCues.isEmpty()) {
+            binding.tvSubtitleOverlay.visibility = View.GONE
+            return
+        }
+
+        val activeIdx = SrtParser.findActiveCueIndex(subtitleCues, pos, subtitleOffsetMs)
+        if (activeIdx >= 0) {
+            val cue = subtitleCues[activeIdx]
+            if (prefs.showSubtitleText) {
+                binding.tvSubtitleOverlay.text = cue.rawText
+                binding.tvSubtitleOverlay.visibility = View.VISIBLE
+            } else {
+                binding.tvSubtitleOverlay.visibility = View.GONE
+            }
+            if (exo.isPlaying) {
+                ttsEngine.onCueActive(subtitleCues, activeIdx)
+            }
+            lastDisplayedCueIndex = activeIdx
+        } else if (lastDisplayedCueIndex != -1) {
+            binding.tvSubtitleOverlay.visibility = View.GONE
+            lastDisplayedCueIndex = -1
+        }
+    }
+
+    private fun animateVolumeDuck(duck: Boolean) {
+        val exo = player ?: return
+        val target = if (duck) prefs.duckVolume else 1.0f
+        volumeAnimator?.cancel()
+        volumeAnimator = ValueAnimator.ofFloat(exo.volume, target).apply {
+            duration = 140L
+            addUpdateListener { anim ->
+                exo.volume = anim.animatedValue as Float
+            }
+            start()
+        }
+    }
+
+    private fun autoSearchAndLoadSubtitle(query: String) {
+        showBadge("Đang tự tìm sub cho \"$query\"...")
+        lifecycleScope.launch {
+            val results = subRepo.search(query, "VI,EN")
+            if (results.isEmpty()) {
+                showBadge("Không thấy sub tự động -> bấm [Tìm Sub]")
+                return@launch
+            }
+            // Pick best Vietnamese match first, otherwise first result
+            val best = results.firstOrNull { it.language.startsWith("VI", true) } ?: results.first()
+            loadSubtitleResult(best)
+        }
+    }
+
+    private fun loadSubtitleResult(result: SubtitleResult) {
+        showBadge("Đang tải sub: ${result.language} (${result.source})...")
+        lifecycleScope.launch {
+            val text = subRepo.downloadSubtitleText(result)
+            if (text.isNullOrBlank()) {
+                showBadge("Tải phụ đề thất bại!")
+                return@launch
+            }
+            applyParsedSubtitles(text, "${result.language} - ${result.title}")
+        }
+    }
+
+    private fun loadSubtitleFromUri(uri: Uri) {
+        showBadge("Đang nạp phụ đề đính kèm...")
+        lifecycleScope.launch {
+            val text = when (uri.scheme?.lowercase()) {
+                "http", "https" -> subRepo.downloadFromUrl(uri.toString())
+                else -> runCatching {
+                    contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                }.getOrNull()
+            }
+            if (!text.isNullOrBlank()) {
+                applyParsedSubtitles(text, "Sub đính kèm")
+            }
+        }
+    }
+
+    private fun applyParsedSubtitles(rawText: String, label: String) {
+        val parsed = SrtParser.parse(rawText)
+        if (parsed.isEmpty()) {
+            showBadge("File phụ đề rỗng hoặc sai định dạng!")
+            return
+        }
+        subtitleCues = parsed
+        lastDisplayedCueIndex = -1
+        ttsEngine.reset()
+        showBadge("Đã nạp ${parsed.size} câu sub ($label)")
+    }
+
+    private fun translateCurrentSubtitleWithGemini() {
+        if (subtitleCues.isEmpty()) {
+            showBadge("Chưa có phụ đề để dịch!")
+            return
+        }
+        if (prefs.geminiApiKey.isBlank()) {
+            showBadge("Vào [Cài đặt] dán Gemini API key để dịch EN → VI")
+            return
+        }
+        showBadge("Đang dịch phụ đề sang VI bằng Gemini...")
+        lifecycleScope.launch {
+            val mutable = subtitleCues.toMutableList()
+            val ok = geminiTranslator.translateBatch(subtitleCues) { batch ->
+                batch.forEach { updated ->
+                    val pos = mutable.indexOfFirst { it.index == updated.index }
+                    if (pos >= 0) mutable[pos] = updated
+                }
+                subtitleCues = mutable.toList()
+                ttsEngine.reset()
+            }
+            showBadge(if (ok) "Đã dịch xong phụ đề sang tiếng Việt!" else "Dịch thất bại (kiểm tra API key)")
+        }
+    }
+
+    private fun extractTitle(intent: Intent, uri: Uri): String {
+        val candidates = listOf(
+            intent.getStringExtra("title"),
+            intent.getStringExtra("name"),
+            intent.getStringExtra(Intent.EXTRA_TITLE),
+            intent.getStringExtra("extra_title"),
+            intent.getStringExtra("video_title")
+        )
+        return candidates.firstOrNull { !it.isNullOrBlank() }
+            ?: uri.lastPathSegment
+            ?: ""
+    }
+
+    @Suppress("DEPRECATION")
+    private fun extractSubtitleUri(intent: Intent): Uri? {
+        // Common external player extras used by Stremio, Nuvio, MX Player, VLC
+        intent.getStringExtra("subtitles_location")?.takeIf { it.isNotBlank() }?.let {
+            return Uri.parse(it)
+        }
+        val subsArray = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableArrayExtra("subs", Uri::class.java)
+        } else {
+            intent.getParcelableArrayExtra("subs")?.mapNotNull { it as? Parcelable }?.toTypedArray()
+        }
+        subsArray?.firstOrNull()?.let { p ->
+            if (p is Uri) return p
+        }
+        return null
+    }
+
+    private fun extractHeaders(intent: Intent): Map<String, String> {
+        val map = mutableMapOf<String, String>()
+        // MX Player / CloudStream style string array: ["Key1", "Val1", "Key2", "Val2"]
+        intent.getStringArrayExtra("headers")?.let { arr ->
+            var i = 0
+            while (i + 1 < arr.size) {
+                map[arr[i]] = arr[i + 1]
+                i += 2
+            }
+        }
+        // Bundle style
+        intent.getBundleExtra("android.media.intent.extra.HTTP_HEADERS")?.let { b ->
+            for (key in b.keySet()) {
+                b.getString(key)?.let { map[key] = it }
+            }
+        }
+        return map
+    }
+
+    private fun seekBy(deltaMs: Long) {
+        val exo = player ?: return
+        val target = (exo.currentPosition + deltaMs).coerceIn(0L, exo.duration.coerceAtLeast(0L))
+        exo.seekTo(target)
+        ttsEngine.reset()
+        showBadge(if (deltaMs > 0) "+${deltaMs / 1000}s" else "${deltaMs / 1000}s")
+    }
+
+    private fun toggleControls() {
+        if (binding.controlsOverlay.visibility == View.VISIBLE) {
+            hideControls()
+        } else {
+            showControls()
+        }
+    }
+
+    private fun showControls() {
+        binding.controlsOverlay.visibility = View.VISIBLE
+        binding.btnPlayPause.requestFocus()
+        resetHideTimer()
+    }
+
+    private fun hideControls() {
+        binding.controlsOverlay.visibility = View.GONE
+    }
+
+    private fun resetHideTimer() {
+        handler.removeCallbacks(hideOverlayRunnable)
+        handler.postDelayed(hideOverlayRunnable, 5500L)
+    }
+
+    private fun updateAiButtonLabel() {
+        binding.btnToggleAiDub.text = if (prefs.aiDubEnabled) "AI Đọc: BẬT" else "AI Đọc: TẮT"
+    }
+
+    private fun updateOffsetLabel() {
+        val sec = subtitleOffsetMs / 1000.0
+        binding.tvSubOffsetInfo.text = String.format(Locale.US, "Sub: %+.1fs", sec)
+    }
+
+    private fun showBadge(text: String) {
+        binding.tvStatusBadge.text = text
+        binding.tvStatusBadge.visibility = View.VISIBLE
+        handler.removeCallbacks(hideBadgeRunnable)
+        handler.postDelayed(hideBadgeRunnable, 3500L)
+    }
+
+    private val hideBadgeRunnable = Runnable {
+        binding.tvStatusBadge.visibility = View.GONE
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            val overlayVisible = binding.controlsOverlay.visibility == View.VISIBLE
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                    if (!overlayVisible) {
+                        showControls()
+                        return true
+                    }
+                }
+                KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    if (!overlayVisible) {
+                        seekBy(-10_000L)
+                        return true
+                    }
+                }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (!overlayVisible) {
+                        seekBy(10_000L)
+                        return true
+                    }
+                }
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_MENU -> {
+                    if (!overlayVisible) {
+                        showControls()
+                        return true
+                    }
+                }
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                    player?.let { if (it.isPlaying) it.pause() else it.play() }
+                    return true
+                }
+                KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+                    seekBy(10_000L)
+                    return true
+                }
+                KeyEvent.KEYCODE_MEDIA_REWIND -> {
+                    seekBy(-10_000L)
+                    return true
+                }
+                KeyEvent.KEYCODE_BACK -> {
+                    if (overlayVisible) {
+                        hideControls()
+                        return true
+                    }
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private fun hideSystemBars() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.insetsController?.let { controller ->
+                controller.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                controller.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = (
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                    or View.SYSTEM_UI_FLAG_FULLSCREEN
+                    or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                )
+        }
+    }
+
+    private fun formatTime(ms: Long): String {
+        val totalSec = (ms / 1000L).coerceAtLeast(0L)
+        val h = totalSec / 3600L
+        val m = (totalSec % 3600L) / 60L
+        val s = totalSec % 60L
+        return if (h > 0) {
+            String.format(Locale.US, "%d:%02d:%02d", h, m, s)
+        } else {
+            String.format(Locale.US, "%02d:%02d", m, s)
+        }
+    }
+
+    private fun releasePlayer() {
+        handler.removeCallbacks(syncRunnable)
+        volumeAnimator?.cancel()
+        player?.release()
+        player = null
+    }
+
+    override fun onPause() {
+        super.onPause()
+        player?.pause()
+        ttsEngine.stopCurrent()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        handler.removeCallbacksAndMessages(null)
+        ttsEngine.release()
+        releasePlayer()
+    }
+}

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SubDub Player</string>
+    <string name="subtitle_search_hint">Nhập tên phim (VD: Inception S01E01)…</string>
+    <string name="url_hint">Dán link video (.m3u8 / .mp4 / .mkv)…</string>
+</resources>
