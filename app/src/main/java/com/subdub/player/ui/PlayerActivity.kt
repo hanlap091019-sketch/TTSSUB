@@ -399,7 +399,8 @@ class PlayerActivity : AppCompatActivity() {
                     }
 
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
-                        binding.btnPlayPause.text = if (isPlaying) "Tạm dừng" else "Phát"
+                        binding.btnPlayPause.text = if (isPlaying) "⏸ Tạm dừng" else "▶ Phát"
+                        binding.btnCenterPlayPause.text = if (isPlaying) "⏸" else "▶"
                         if (!isPlaying) ttsEngine.stopCurrent()
                     }
 
@@ -755,10 +756,21 @@ class PlayerActivity : AppCompatActivity() {
             resetHideTimer()
         }
 
-        binding.btnPlayPause.setOnClickListener {
+        val togglePlayPause = {
             player?.let {
                 if (it.isPlaying) it.pause() else it.play()
             }
+            resetHideTimer()
+        }
+
+        binding.btnPlayPause.setOnClickListener { togglePlayPause() }
+        binding.btnCenterPlayPause.setOnClickListener { togglePlayPause() }
+        binding.btnCenterRewind.setOnClickListener {
+            seekBy(-10_000L)
+            resetHideTimer()
+        }
+        binding.btnCenterForward.setOnClickListener {
+            seekBy(10_000L)
             resetHideTimer()
         }
 
@@ -1136,7 +1148,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun showControls() {
         binding.controlsOverlay.visibility = View.VISIBLE
-        binding.btnPlayPause.requestFocus()
+        binding.btnCenterPlayPause.requestFocus()
         resetHideTimer()
     }
 

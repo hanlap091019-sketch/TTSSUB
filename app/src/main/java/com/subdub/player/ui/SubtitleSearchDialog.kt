@@ -145,10 +145,12 @@ class SubtitleSearchDialog(
             binding.btnDoSearch.isEnabled = true
             searchState.results = results
             adapter.submit(results)
+            val viCount = results.count { it.language.startsWith("VI", ignoreCase = true) }
+            val otherCount = results.size - viCount
             val status = if (results.isEmpty()) {
                 "Không tìm thấy sub cho \"$q$seInfo\". Thử tên tiếng Anh ngắn hơn hoặc bỏ trống S/E."
             } else {
-                "Tìm thấy ${results.size} phụ đề (ưu tiên tiếng Việt & đúng tập):"
+                "Tìm thấy $viCount sub Việt + $otherCount sub Anh (ưu tiên tiếng Việt lên đầu):"
             }
             searchState.statusText = status
             binding.tvSearchStatus.text = status

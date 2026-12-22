@@ -124,8 +124,9 @@ class SubtitleRepository(
     fun extractCleanQuery(rawTitle: String): String = parseMediaQuery(rawTitle).title
 
     /**
-     * Searches both SubDL API (Vietnamese priority) and OpenSubtitles REST API v1
-     * with optional season & episode filtering for much higher accuracy.
+     * Queries VIETNAMESE ("VI") in dedicated API calls FIRST so popular English releases
+     * never crowd Vietnamese subtitles off page 1 (especially on older movies).
+     * English results are fetched separately and appended below Vietnamese results.
      */
     suspend fun search(
         query: String,
@@ -141,23 +142,44 @@ class SubtitleRepository(
 
             if (effectiveTitle.isEmpty()) return@withContext emptyList()
 
-            val results = mutableListOf<SubtitleResult>()
+            val wantedLangs = languages.uppercase(Locale.US)
+                .split(",")
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
 
-            if (prefs.subDlApiKey.isNotBlank()) {
-                runCatching { results.addAll(searchSubDl(effectiveTitle, languages, effSeason, effEpisode)) }
+            val viResults = mutableListOf<SubtitleResult>()
+            val otherResults = mutableListOf<SubtitleResult>()
+
+            // 1) Dedicated Vietnamese-only queries first!
+            if (wantedLangs.contains("VI")) {
+                if (prefs.subDlApiKey.isNotBlank()) {
+                    runCatching { viResults.addAll(searchSubDl(effectiveTitle, "VI", effSeason, effEpisode)) }
+                }
+                if (prefs.openSubtitlesApiKey.isNotBlank()) {
+                    runCatching { viResults.addAll(searchOpenSubtitles(effectiveTitle, "vi", effSeason, effEpisode)) }
+                }
             }
 
-            if (prefs.openSubtitlesApiKey.isNotBlank()) {
-                runCatching { results.addAll(searchOpenSubtitles(effectiveTitle, languages, effSeason, effEpisode)) }
+            // 2) Separate English / fallback queries (never mixes into VI's page limit)
+            val nonViLangs = wantedLangs.filter { it != "VI" }
+            if (nonViLangs.isNotEmpty()) {
+                val nonViStr = nonViLangs.joinToString(",")
+                if (prefs.subDlApiKey.isNotBlank()) {
+                    runCatching { otherResults.addAll(searchSubDl(effectiveTitle, nonViStr, effSeason, effEpisode)) }
+                }
+                if (prefs.openSubtitlesApiKey.isNotBlank()) {
+                    runCatching { otherResults.addAll(searchOpenSubtitles(effectiveTitle, nonViStr.lowercase(Locale.US), effSeason, effEpisode)) }
+                }
             }
 
-            // Rank Vietnamese first, then exact episode matches
-            results.sortedWith(
-                compareBy<SubtitleResult> { if (it.language.startsWith("vi", true)) 0 else 1 }
-                    .thenBy { res ->
-                        if (effEpisode != null && matchesEpisodeTag(res.title, effSeason, effEpisode)) 0 else 1
-                    }
-            )
+            val sortedVi = viResults.sortedBy { res ->
+                if (effEpisode != null && matchesEpisodeTag(res.title, effSeason, effEpisode)) 0 else 1
+            }
+            val sortedOther = otherResults.sortedBy { res ->
+                if (effEpisode != null && matchesEpisodeTag(res.title, effSeason, effEpisode)) 0 else 1
+            }
+
+            (sortedVi + sortedOther).distinctBy { "${it.source}|${it.id}|${it.downloadUrl}" }
         }
 
     private fun matchesEpisodeTag(title: String, season: Int?, episode: Int): Boolean {

@@ -144,10 +144,52 @@
                 android:textSize="13sp" />
         </LinearLayout>
 
-        <Space
+        <!-- Center Big Play / Pause & Seek Cluster (easy tap on Phone & quick OK on TV) -->
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_weight="1" />
+            android:layout_weight="1"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnCenterRewind"
+                android:layout_width="68dp"
+                android:layout_height="56dp"
+                android:background="@drawable/btn_focus_bg"
+                android:focusable="true"
+                android:text="⏪ 10s"
+                android:textAllCaps="false"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btnCenterPlayPause"
+                android:layout_width="86dp"
+                android:layout_height="72dp"
+                android:layout_marginStart="28dp"
+                android:layout_marginEnd="28dp"
+                android:background="@drawable/btn_focus_bg"
+                android:focusable="true"
+                android:text="⏸"
+                android:textAllCaps="false"
+                android:textColor="@color/accent"
+                android:textSize="30sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btnCenterForward"
+                android:layout_width="68dp"
+                android:layout_height="56dp"
+                android:background="@drawable/btn_focus_bg"
+                android:focusable="true"
+                android:text="10s ⏩"
+                android:textAllCaps="false"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+        </LinearLayout>
 
         <!-- Bottom Bar -->
         <LinearLayout
