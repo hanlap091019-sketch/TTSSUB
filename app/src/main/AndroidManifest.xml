@@ -13,6 +13,14 @@
         android:name="android.hardware.touchscreen"
         android:required="false" />
 
+    <!-- Required on Android 11+ (API 30+) to bind TextToSpeech engines like Google Speech Services -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <package android:name="com.google.android.tts" />
+    </queries>
+
     <application
         android:allowBackup="true"
         android:banner="@drawable/tv_banner"

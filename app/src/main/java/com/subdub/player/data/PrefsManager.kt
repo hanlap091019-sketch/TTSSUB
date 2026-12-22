@@ -2,12 +2,25 @@ package com.subdub.player.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
 import com.subdub.player.model.DisplaySettings
+
+data class WatchHistoryItem(
+    val url: String,
+    val title: String,
+    val timestampMs: Long = System.currentTimeMillis(),
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val isLocalFile: Boolean = false,
+    val headers: Map<String, String> = emptyMap()
+)
 
 class PrefsManager(context: Context) {
 
     private val prefs: SharedPreferences =
         context.getSharedPreferences("subdub_player_prefs", Context.MODE_PRIVATE)
+    private val gson = Gson()
 
     // TTS settings
     var aiDubEnabled: Boolean
@@ -59,6 +72,54 @@ class PrefsManager(context: Context) {
     var lastUrl: String
         get() = prefs.getString("last_url", "") ?: ""
         set(value) = prefs.edit().putString("last_url", value.trim()).apply()
+
+    // Watch History (newest first, max 30 entries)
+    fun getWatchHistory(): List<WatchHistoryItem> {
+        val raw = prefs.getString("watch_history_json", null) ?: return emptyList()
+        return runCatching {
+            val type = object : TypeToken<List<WatchHistoryItem>>() {}.type
+            gson.fromJson<List<WatchHistoryItem>>(raw, type).orEmpty()
+        }.getOrDefault(emptyList())
+    }
+
+    fun upsertWatchHistory(item: WatchHistoryItem) {
+        if (item.url.isBlank()) return
+        val current = getWatchHistory().toMutableList()
+        val existing = current.firstOrNull { it.url == item.url }
+        current.removeAll { it.url == item.url }
+        val merged = item.copy(
+            title = item.title.ifBlank { existing?.title ?: item.url },
+            positionMs = if (item.positionMs > 0L) item.positionMs else (existing?.positionMs ?: 0L),
+            durationMs = if (item.durationMs > 0L) item.durationMs else (existing?.durationMs ?: 0L),
+            headers = if (item.headers.isNotEmpty()) item.headers else (existing?.headers ?: emptyMap())
+        )
+        current.add(0, merged)
+        val trimmed = current.take(30)
+        prefs.edit().putString("watch_history_json", gson.toJson(trimmed)).apply()
+    }
+
+    fun updateHistoryProgress(url: String, positionMs: Long, durationMs: Long) {
+        if (url.isBlank() || positionMs <= 0L) return
+        val current = getWatchHistory().toMutableList()
+        val idx = current.indexOfFirst { it.url == url }
+        if (idx < 0) return
+        val old = current[idx]
+        current[idx] = old.copy(
+            positionMs = positionMs,
+            durationMs = if (durationMs > 0L) durationMs else old.durationMs,
+            timestampMs = System.currentTimeMillis()
+        )
+        prefs.edit().putString("watch_history_json", gson.toJson(current)).apply()
+    }
+
+    fun removeWatchHistory(url: String) {
+        val updated = getWatchHistory().filterNot { it.url == url }
+        prefs.edit().putString("watch_history_json", gson.toJson(updated)).apply()
+    }
+
+    fun clearWatchHistory() {
+        prefs.edit().remove("watch_history_json").apply()
+    }
 
     // TV display / stretch / right-offset fix
     fun getDisplaySettings(): DisplaySettings {

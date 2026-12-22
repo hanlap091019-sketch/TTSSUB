@@ -12,9 +12,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.Locale
 import java.util.UUID
@@ -23,50 +23,54 @@ import kotlin.math.roundToInt
 
 /**
  * Coordinates subtitle AI dubbing:
- * - Synthesizes and plays the active cue FIRST (never starved by background prefetch!)
- * - Prefetches the next cue only AFTER the active cue has started playing
- * - Starts MediaPlayer BEFORE applying PlaybackParams speed adjustment (prevents OEM silent failures)
- * - Supports Edge Neural TTS, Google Translate TTS HTTPS, and specific Android System TTS Vietnamese voices
+ * - Binds directly to Google Speech Services ("com.google.android.tts") when installed (supports Northern VN voices!)
+ * - Uses deduplicated 3-cue ahead prefetch via EdgeTtsClient so upcoming lines are ALREADY cached on disk (0ms start)
+ * - Never cancels an already in-flight prefetch when the next cue becomes active
+ * - Fast 3.5s timeout on Edge TTS with instant HTTPS Google Translate / System TTS fallback so no line is ever skipped
+ * - Starts MediaPlayer BEFORE applying PlaybackParams speed adjustment
  */
 class TtsPlaybackEngine(
     context: Context,
     private val prefs: PrefsManager,
     private val onDuckChanged: (Boolean) -> Unit,
     private val onStatusMessage: (String) -> Unit
-) : TextToSpeech.OnInitListener {
-
+) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val edgeClient = EdgeTtsClient(context.cacheDir)
-    private var systemTts: TextToSpeech? = TextToSpeech(context.applicationContext, this)
+    private var systemTts: TextToSpeech? = null
     private var systemTtsReady = false
+    private var systemEngineLabel = "TTS máy"
 
     private var mediaPlayer: MediaPlayer? = null
     private var speakJob: Job? = null
-    private var prefetchJob: Job? = null
 
     private var lastSpokenCueIndex = -1
     private var lastRawText: String = ""
     private var isCurrentlyDucking = false
     private var announcedSpeaking = false
 
-    override fun onInit(status: Int) {
-        if (status == TextToSpeech.SUCCESS) {
-            systemTtsReady = true
-            applySystemVoice()
-            systemTts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(utteranceId: String?) {
-                    scope.launch { setDucking(true) }
-                }
+    init {
+        systemTts = SystemTtsHelper.create(context) { tts, label, success ->
+            systemTts = tts
+            systemEngineLabel = label
+            systemTtsReady = success
+            if (success) {
+                applySystemVoice()
+                tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) {
+                        scope.launch { setDucking(true) }
+                    }
 
-                override fun onDone(utteranceId: String?) {
-                    scope.launch { setDucking(false) }
-                }
+                    override fun onDone(utteranceId: String?) {
+                        scope.launch { setDucking(false) }
+                    }
 
-                @Deprecated("Deprecated in Java")
-                override fun onError(utteranceId: String?) {
-                    scope.launch { setDucking(false) }
-                }
-            })
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) {
+                        scope.launch { setDucking(false) }
+                    }
+                })
+            }
         }
     }
 
@@ -99,8 +103,6 @@ class TtsPlaybackEngine(
         lastSpokenCueIndex = -1
         lastRawText = ""
         stopCurrent()
-        prefetchJob?.cancel()
-        prefetchJob = null
     }
 
     fun stopCurrent() {
@@ -124,8 +126,12 @@ class TtsPlaybackEngine(
         lastSpokenCueIndex = activeIndex
 
         val cue = cues[activeIndex]
-        val nextCue = cues.getOrNull(activeIndex + 1)
-        speakCue(cue, nextCue)
+        val upcoming = buildList {
+            for (i in 1..3) {
+                cues.getOrNull(activeIndex + i)?.let { add(it) }
+            }
+        }
+        speakCue(cue, upcoming)
     }
 
     /**
@@ -146,32 +152,30 @@ class TtsPlaybackEngine(
                 rawText = rawText,
                 cleanText = clean
             ),
-            nextCue = null
+            upcoming = emptyList()
         )
     }
 
-    private fun schedulePrefetchNext(nextCue: SubtitleCue?) {
-        val nextText = nextCue?.cleanText?.takeIf { it.isNotBlank() } ?: return
+    private fun triggerAheadPrefetch(upcoming: List<SubtitleCue>) {
+        if (upcoming.isEmpty()) return
         val engine = prefs.ttsEngine
         if (engine != "edge" && engine != "google") return
-
-        prefetchJob?.cancel()
         val ratePercent = ((prefs.baseSpeechRate - 1.0f) * 100f).roundToInt().coerceIn(-25, 50)
         val voice = prefs.edgeVoice
-        prefetchJob = scope.launch(Dispatchers.IO) {
-            // Brief yield so active playback stays completely smooth
-            delay(200L)
+
+        for (nextCue in upcoming) {
+            val nextText = nextCue.cleanText
+            if (nextText.isBlank()) continue
             if (engine == "google") {
-                edgeClient.synthesizeViaGoogleFallback(nextText, "vi")
+                edgeClient.prefetchGoogle(nextText, "vi")
             } else {
-                edgeClient.synthesizeToFile(nextText, voice, ratePercent)
+                edgeClient.prefetch(nextText, voice, ratePercent)
             }
         }
     }
 
-    private fun speakCue(cue: SubtitleCue, nextCue: SubtitleCue?) {
+    private fun speakCue(cue: SubtitleCue, upcoming: List<SubtitleCue>) {
         speakJob?.cancel()
-        prefetchJob?.cancel()
         runCatching {
             mediaPlayer?.stop()
             mediaPlayer?.release()
@@ -182,50 +186,50 @@ class TtsPlaybackEngine(
         if (text.isBlank()) return
 
         if (prefs.ttsEngine == "system") {
-            announceOnce("TTS máy Android")
+            announceOnce(systemEngineLabel)
             speakWithSystemTts(text)
             return
         }
 
         speakJob = scope.launch {
             if (prefs.ttsEngine == "google") {
-                val file = edgeClient.synthesizeViaGoogleFallback(text, "vi")
+                val file = withTimeoutOrNull(3500L) {
+                    edgeClient.synthesizeViaGoogleFallback(text, "vi")
+                }
+                triggerAheadPrefetch(upcoming)
                 if (file != null && file.exists()) {
                     announceOnce("Google TTS")
                     val played = playMp3File(file, cue.durationMs, baseSpeed = prefs.baseSpeechRate)
-                    if (played) {
-                        schedulePrefetchNext(nextCue)
-                    } else {
-                        speakWithSystemTts(text)
-                    }
+                    if (!played) speakWithSystemTts(text)
                 } else {
-                    val reason = edgeClient.lastError?.take(45)?.let { " ($it)" }.orEmpty()
-                    onStatusMessage("Google TTS lỗi$reason -> dùng TTS máy")
                     speakWithSystemTts(text)
                 }
                 return@launch
             }
 
-            // Default: Edge Neural AI
+            // Default: Edge Neural AI (awaits already-prefetched Deferred if in-flight!)
             val ratePercent = ((prefs.baseSpeechRate - 1.0f) * 100f).roundToInt().coerceIn(-25, 50)
             var usedGoogleFallback = false
-            var file = edgeClient.synthesizeToFile(text, prefs.edgeVoice, ratePercent)
-            if (file == null || !file.exists()) {
-                usedGoogleFallback = true
-                file = edgeClient.synthesizeViaGoogleFallback(text, "vi")
+            var file = withTimeoutOrNull(3500L) {
+                edgeClient.synthesizeToFile(text, prefs.edgeVoice, ratePercent)
             }
+            // Start ahead-prefetch for the next 3 cues immediately (never cancels in-flight!)
+            triggerAheadPrefetch(upcoming)
+
+            if (file == null || !file.exists()) {
+                // Fast HTTPS fallback so this line is NEVER skipped in silence
+                usedGoogleFallback = true
+                file = withTimeoutOrNull(3000L) {
+                    edgeClient.synthesizeViaGoogleFallback(text, "vi")
+                }
+            }
+
             if (file != null && file.exists()) {
                 announceOnce(if (usedGoogleFallback) "Google TTS (dự phòng)" else "Edge AI")
                 val baseSpeed = if (usedGoogleFallback) prefs.baseSpeechRate else 1.0f
                 val played = playMp3File(file, cue.durationMs, baseSpeed = baseSpeed)
-                if (played) {
-                    schedulePrefetchNext(nextCue)
-                } else {
-                    speakWithSystemTts(text)
-                }
+                if (!played) speakWithSystemTts(text)
             } else {
-                val reason = edgeClient.lastError?.take(45)?.let { " ($it)" }.orEmpty()
-                onStatusMessage("Edge TTS lỗi$reason -> dùng TTS máy")
                 speakWithSystemTts(text)
             }
         }
@@ -314,8 +318,7 @@ class TtsPlaybackEngine(
 
     fun release() {
         stopCurrent()
-        prefetchJob?.cancel()
-        prefetchJob = null
+        edgeClient.close()
         runCatching { systemTts?.shutdown() }
         systemTts = null
         scope.cancel()

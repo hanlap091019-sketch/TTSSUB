@@ -9,14 +9,14 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="28dp">
+        android:padding="24dp">
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="SubDub Player"
             android:textColor="@color/accent"
-            android:textSize="30sp"
+            android:textSize="28sp"
             android:textStyle="bold" />
 
         <TextView
@@ -25,7 +25,7 @@
             android:layout_marginTop="4dp"
             android:text="External Player cho CloudStream / Stremio / Nuvio • ĐT &amp; Android TV"
             android:textColor="@color/text_secondary"
-            android:textSize="14sp" />
+            android:textSize="13sp" />
 
         <TextView
             android:id="@+id/tvVersionInfo"
@@ -35,29 +35,29 @@
             android:textColor="@color/accent_warm"
             android:textSize="12sp" />
 
-        <!-- Direct URL Card -->
+        <!-- Direct URL & Open File Card -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
+            android:layout_marginTop="20dp"
             android:background="@drawable/panel_bg"
             android:orientation="vertical"
-            android:padding="18dp">
+            android:padding="16dp">
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Phát thử trực tiếp bằng link stream"
+                android:text="Phát link stream hoặc mở file trong máy"
                 android:textColor="@color/text_primary"
-                android:textSize="16sp"
+                android:textSize="15sp"
                 android:textStyle="bold" />
 
             <EditText
                 android:id="@+id/etStreamUrl"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:background="#0F172A"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/input_bg"
                 android:hint="@string/url_hint"
                 android:inputType="textUri"
                 android:padding="12dp"
@@ -70,7 +70,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:background="#0F172A"
+                android:background="@drawable/input_bg"
                 android:hint="Tên phim để tự tìm phụ đề (tùy chọn)…"
                 android:inputType="text"
                 android:padding="12dp"
@@ -87,28 +87,30 @@
                 <Button
                     android:id="@+id/btnPlayUrl"
                     android:layout_width="0dp"
-                    android:layout_height="wrap_content"
+                    android:layout_height="44dp"
                     android:layout_weight="1"
                     android:background="@drawable/btn_focus_bg"
                     android:focusable="true"
-                    android:text="Phát Video"
+                    android:text="▶ Phát Link"
                     android:textAllCaps="false"
-                    android:textColor="@color/text_primary" />
+                    android:textColor="@color/accent"
+                    android:textStyle="bold" />
 
                 <Space
-                    android:layout_width="12dp"
+                    android:layout_width="10dp"
                     android:layout_height="wrap_content" />
 
                 <Button
                     android:id="@+id/btnOpenFile"
                     android:layout_width="0dp"
-                    android:layout_height="wrap_content"
+                    android:layout_height="44dp"
                     android:layout_weight="1"
                     android:background="@drawable/btn_focus_bg"
                     android:focusable="true"
-                    android:text="Mở file máy"
+                    android:text="📂 Mở file video"
                     android:textAllCaps="false"
-                    android:textColor="@color/text_primary" />
+                    android:textColor="@color/success"
+                    android:textStyle="bold" />
             </LinearLayout>
         </LinearLayout>
 
@@ -116,43 +118,99 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="18dp"
+            android:layout_marginTop="14dp"
             android:orientation="horizontal">
 
             <Button
                 android:id="@+id/btnSettings"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="46dp"
                 android:layout_weight="1"
                 android:background="@drawable/btn_focus_bg"
                 android:focusable="true"
-                android:padding="14dp"
-                android:text="Cài đặt AI / API Sub"
+                android:text="⚙ Cài đặt AI / API Sub"
                 android:textAllCaps="false"
-                android:textColor="@color/text_primary" />
+                android:textColor="@color/text_primary"
+                android:textStyle="bold" />
 
             <Space
-                android:layout_width="12dp"
+                android:layout_width="10dp"
                 android:layout_height="wrap_content" />
 
             <Button
                 android:id="@+id/btnOpenSubGuide"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="46dp"
                 android:layout_weight="1"
                 android:background="@drawable/btn_focus_bg"
                 android:focusable="true"
-                android:padding="14dp"
-                android:text="Mẹo Fix TV lệch phải"
+                android:text="📺 Mẹo Fix TV 16:9"
                 android:textAllCaps="false"
-                android:textColor="@color/text_primary" />
+                android:textColor="@color/accent_warm"
+                android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Status Hint -->
+        <!-- Watch History Card -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
+            android:layout_marginTop="16dp"
+            android:background="@drawable/panel_bg"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="🕒 Lịch sử đã xem (bấm để xem tiếp)"
+                    android:textColor="@color/text_primary"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/btnClearHistory"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:background="@drawable/btn_focus_bg"
+                    android:focusable="true"
+                    android:minWidth="0dp"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp"
+                    android:text="Xóa hết"
+                    android:textAllCaps="false"
+                    android:textColor="@color/danger"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tvHistoryEmpty"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="Chưa có lịch sử. Phim mở từ CloudStream, dán link hoặc mở file máy sẽ tự lưu tại đây."
+                android:textColor="@color/text_secondary"
+                android:textSize="13sp" />
+
+            <LinearLayout
+                android:id="@+id/historyContainer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="vertical" />
+        </LinearLayout>
+
+        <!-- Quick Guide -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
             android:background="@drawable/panel_bg"
             android:orientation="vertical"
             android:padding="16dp">
@@ -162,17 +220,17 @@
                 android:layout_height="wrap_content"
                 android:text="Cách dùng với CloudStream / Stremio / Nuvio"
                 android:textColor="@color/text_primary"
-                android:textSize="15sp"
+                android:textSize="14sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="6dp"
                 android:lineSpacingExtra="4dp"
-                android:text="1. Vào Cài đặt của CloudStream / Stremio / Nuvio -> chọn Trình phát ngoài (External Player) -> chọn SubDub Player.\n2. Mở Settings ở trên để dán API key miễn phí của SubDL / OpenSubtitles (tự tìm sub VI) và Gemini (tùy chọn dịch EN->VI).\n3. Khi đang xem trên TV bị kéo ngang hoặc lệch cạnh phải -> bấm nút [Màn hình TV] ngay trong trình phát để chỉnh scaleX, dịch trái/phải và lề phải theo thời gian thực (tự lưu vĩnh viễn)."
+                android:text="1. Vào Cài đặt của CloudStream / Stremio / Nuvio -> chọn Trình phát ngoài (External Player) -> chọn SubDub Player.\n2. Nguồn phụ đề Free-OSv3 chạy miễn phí không cần API key (có thể thêm key SubDL trong Cài đặt).\n3. Để dùng giọng Miền Bắc: vào Cài đặt -> chọn [TTS trên máy Android] -> chọn giọng Google Speech trong danh sách."
                 android:textColor="@color/text_secondary"
-                android:textSize="13sp" />
+                android:textSize="12sp" />
         </LinearLayout>
 
     </LinearLayout>

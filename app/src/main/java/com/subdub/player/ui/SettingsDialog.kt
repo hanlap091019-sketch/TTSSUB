@@ -2,13 +2,13 @@ package com.subdub.player.ui
 
 import android.app.Dialog
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
-import android.speech.tts.Voice
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -20,6 +20,7 @@ import com.subdub.player.data.LanConfigServer
 import com.subdub.player.data.PrefsManager
 import com.subdub.player.databinding.DialogSettingsBinding
 import com.subdub.player.tts.EdgeTtsClient
+import com.subdub.player.tts.SystemTtsHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -40,6 +41,7 @@ class SettingsDialog(
     private var testPlayer: MediaPlayer? = null
     private var previewSystemTts: TextToSpeech? = null
     private var previewSystemTtsReady = false
+    private var previewEngineLabel = "TTS máy"
 
     private data class SystemVoiceItem(val name: String, val label: String)
     private val systemVoices = mutableListOf<SystemVoiceItem>()
@@ -86,6 +88,23 @@ class SettingsDialog(
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
 
+        binding.btnOpenTtsSettings.setOnClickListener {
+            val opened = runCatching {
+                context.startActivity(
+                    Intent("com.android.settings.TTS_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+                true
+            }.getOrDefault(false)
+            if (!opened) {
+                runCatching {
+                    context.startActivity(
+                        Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                }
+            }
+            binding.tvTestVoiceStatus.text = "Trong Cài đặt TTS: chọn Công cụ ưu tiên = Google Speech -> tải gói Tiếng Việt!"
+        }
+
         binding.btnTestVoice.setOnClickListener {
             val testText = "Xin chào, giọng đọc tiếng Việt đang hoạt động rất mượt mà."
             val checkedId = binding.rgVoice.checkedRadioButtonId
@@ -101,7 +120,7 @@ class SettingsDialog(
             } else {
                 PrefsManager.VOICE_HOAI_MY
             }
-            val label = if (isGoogle) "Google TTS" else "Edge AI ($selectedVoice)"
+            val label = if (isGoogle) "Google Translate TTS" else "Edge AI ($selectedVoice)"
 
             binding.btnTestVoice.isEnabled = false
             binding.tvTestVoiceStatus.text = "Đang kết nối $label..."
@@ -203,40 +222,42 @@ class SettingsDialog(
 
     private fun populateSystemVoicesPlaceholder() {
         systemVoices.clear()
-        systemVoices.add(SystemVoiceItem("", "Mặc định tiếng Việt của máy (đang quét giọng...)"))
+        systemVoices.add(SystemVoiceItem("", "Đang kết nối Google Speech / TTS máy..."))
         bindSystemVoiceSpinner()
     }
 
     private fun initSystemTtsVoiceDiscovery() {
-        previewSystemTts = TextToSpeech(context.applicationContext) { status ->
-            if (status != TextToSpeech.SUCCESS) return@TextToSpeech
-            previewSystemTtsReady = true
-            val tts = previewSystemTts ?: return@TextToSpeech
-            val viVoices: List<Voice> = runCatching {
-                tts.voices
-                    ?.filter { it.locale?.language.equals("vi", ignoreCase = true) }
-                    ?.sortedWith(
-                        compareBy<Voice> { it.isNetworkConnectionRequired }
-                            .thenBy { it.name }
-                    )
-                    .orEmpty()
-            }.getOrDefault(emptyList())
+        previewSystemTts = SystemTtsHelper.create(context) { tts, engineLabel, success ->
+            previewSystemTts = tts
+            previewEngineLabel = engineLabel
+            previewSystemTtsReady = success
+
+            val viVoices = if (success) SystemTtsHelper.listVietnameseVoices(tts) else emptyList()
 
             binding.root.post {
                 if (!isShowing) return@post
                 systemVoices.clear()
-                systemVoices.add(SystemVoiceItem("", "Mặc định tiếng Việt của hệ thống"))
-                viVoices.forEachIndexed { index, v ->
-                    val shortCode = v.name
-                        .removePrefix("vi-vn-x-")
-                        .removePrefix("vi-VN-")
-                    val mode = if (v.isNetworkConnectionRequired) "Online" else "Offline"
-                    systemVoices.add(
-                        SystemVoiceItem(
-                            name = v.name,
-                            label = "Giọng máy #${index + 1} ($shortCode • $mode)"
+                if (!success) {
+                    systemVoices.add(SystemVoiceItem("", "Không kết nối được TTS máy -> bấm [⚙ Cài đặt TTS máy]"))
+                    binding.tvTestVoiceStatus.text = "Chưa bật được TTS máy — bấm [⚙ Cài đặt TTS máy] chọn Google Speech."
+                } else if (viVoices.isEmpty()) {
+                    systemVoices.add(SystemVoiceItem("", "$engineLabel: Chưa có gói Tiếng Việt (dùng mặc định)"))
+                    binding.tvTestVoiceStatus.text = "$engineLabel đã kết nối nhưng chưa thấy gói Tiếng Việt — bấm [⚙ Cài đặt TTS máy] để tải."
+                } else {
+                    systemVoices.add(SystemVoiceItem("", "$engineLabel: Mặc định Tiếng Việt"))
+                    viVoices.forEachIndexed { index, v ->
+                        val shortCode = v.name
+                            .removePrefix("vi-vn-x-")
+                            .removePrefix("vi-VN-")
+                        val mode = if (v.isNetworkConnectionRequired) "Online" else "Offline"
+                        systemVoices.add(
+                            SystemVoiceItem(
+                                name = v.name,
+                                label = "$engineLabel #${index + 1} ($shortCode • $mode)"
+                            )
                         )
-                    )
+                    }
+                    binding.tvTestVoiceStatus.text = "$engineLabel: tìm thấy ${viVoices.size} giọng Tiếng Việt (chọn ở ô trên rồi bấm Thử giọng)!"
                 }
                 bindSystemVoiceSpinner()
             }
@@ -278,7 +299,7 @@ class SettingsDialog(
     private fun testSystemTtsVoice(testText: String) {
         val tts = previewSystemTts
         if (tts == null || !previewSystemTtsReady) {
-            binding.tvTestVoiceStatus.text = "TTS máy đang khởi tạo, bấm thử lại sau 1 giây..."
+            binding.tvTestVoiceStatus.text = "TTS máy chưa kết nối được — hãy bấm [⚙ Cài đặt TTS máy] chọn Google Speech."
             return
         }
         val idx = binding.spinnerSystemVoice.selectedItemPosition
@@ -293,8 +314,12 @@ class SettingsDialog(
         }
         val rate = 0.75f + binding.seekRate.progress / 100f
         tts.setSpeechRate(rate.coerceIn(0.75f, 1.6f))
-        tts.speak(testText, TextToSpeech.QUEUE_FLUSH, null, UUID.randomUUID().toString())
-        binding.tvTestVoiceStatus.text = "Đang đọc thử: ${chosen?.label ?: "TTS mặc định"}"
+        val rc = tts.speak(testText, TextToSpeech.QUEUE_FLUSH, null, UUID.randomUUID().toString())
+        binding.tvTestVoiceStatus.text = if (rc == TextToSpeech.SUCCESS) {
+            "Đang đọc thử: ${chosen?.label ?: previewEngineLabel}"
+        } else {
+            "Lỗi gọi $previewEngineLabel (code $rc) — hãy kiểm tra [⚙ Cài đặt TTS máy]"
+        }
     }
 
     private fun loadPrefsIntoUi() {

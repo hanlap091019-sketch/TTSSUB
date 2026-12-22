@@ -44,6 +44,7 @@ import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import com.subdub.player.data.PrefsManager
 import com.subdub.player.data.StripFakeHeaderDataSource
+import com.subdub.player.data.WatchHistoryItem
 import com.subdub.player.databinding.ActivityPlayerBinding
 import com.subdub.player.model.DisplaySettings
 import com.subdub.player.model.SubtitleCue
@@ -145,6 +146,7 @@ class PlayerActivity : AppCompatActivity() {
     private var mirrorList: List<MirrorEntry> = emptyList()
     private var currentMirrorIndex: Int = 0
     private var autoFailedMirrorsCount: Int = 0
+    private var pendingStartPositionMs: Long = 0L
 
     private fun handlePlayerIntent(intent: Intent) {
         val uri = intent.data ?: run {
@@ -158,6 +160,7 @@ class PlayerActivity : AppCompatActivity() {
         mirrorList = emptyList()
         currentMirrorIndex = 0
         autoFailedMirrorsCount = 0
+        pendingStartPositionMs = intent.getLongExtra("start_position_ms", 0L).coerceAtLeast(0L)
         binding.btnSwitchServer.visibility = View.GONE
 
         val headers = extractHeaders(intent)
@@ -381,11 +384,27 @@ class PlayerActivity : AppCompatActivity() {
             }
         }
 
+        // Record resolved stream URL or local file into Watch History
+        val scheme = uri.scheme?.lowercase(Locale.US).orEmpty()
+        prefs.upsertWatchHistory(
+            WatchHistoryItem(
+                url = uri.toString(),
+                title = videoTitle.ifBlank { uri.lastPathSegment ?: "Video" },
+                timestampMs = System.currentTimeMillis(),
+                isLocalFile = (scheme == "content" || scheme == "file"),
+                headers = headers
+            )
+        )
+
         player = ExoPlayer.Builder(this)
             .build()
             .also { exo ->
                 binding.playerView.player = exo
                 exo.setMediaSource(mediaSource)
+                if (pendingStartPositionMs > 3000L) {
+                    exo.seekTo(pendingStartPositionMs)
+                    pendingStartPositionMs = 0L
+                }
                 exo.prepare()
                 exo.playWhenReady = true
                 exo.addListener(object : Player.Listener {
@@ -1249,7 +1268,18 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    private fun saveCurrentHistoryProgress() {
+        val url = currentUri?.toString()?.takeIf { it.isNotBlank() } ?: return
+        val exo = player ?: return
+        val pos = exo.currentPosition
+        val dur = exo.duration.coerceAtLeast(0L)
+        if (pos > 3000L) {
+            prefs.updateHistoryProgress(url, pos, dur)
+        }
+    }
+
     private fun releasePlayer() {
+        saveCurrentHistoryProgress()
         handler.removeCallbacks(syncRunnable)
         volumeAnimator?.cancel()
         player?.release()
@@ -1258,6 +1288,7 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        saveCurrentHistoryProgress()
         player?.pause()
         ttsEngine.stopCurrent()
     }
