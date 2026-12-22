@@ -31,6 +31,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
@@ -38,6 +39,7 @@ import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import com.subdub.player.data.PrefsManager
+import com.subdub.player.data.StripFakeHeaderDataSource
 import com.subdub.player.databinding.ActivityPlayerBinding
 import com.subdub.player.model.DisplaySettings
 import com.subdub.player.model.SubtitleCue
@@ -220,7 +222,9 @@ class PlayerActivity : AppCompatActivity() {
             }
         }
 
-        val dataSourceFactory = DefaultDataSource.Factory(this, httpFactory)
+        val baseDataSourceFactory = DefaultDataSource.Factory(this, httpFactory)
+        // Strips fake PNG/JPEG/GIF/BMP/WebP headers disguised on Vietnamese CloudStream HLS .ts segments (fixes error 3001)
+        val dataSourceFactory = StripFakeHeaderDataSource.Factory(baseDataSourceFactory)
 
         val mediaItemBuilder = MediaItem.Builder().setUri(uri)
         if (!forcedMimeType.isNullOrBlank()) {
@@ -236,8 +240,14 @@ class PlayerActivity : AppCompatActivity() {
                     .createMediaSource(mediaItem)
             }
             forcedMimeType == MimeTypes.APPLICATION_M3U8 -> {
+                val hlsExtractorFactory = DefaultHlsExtractorFactory(
+                    DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
+                        DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS,
+                    true
+                )
                 // Chunkless preparation=false is safer for muxed Vietnamese HLS streams without CODECS tags
                 HlsMediaSource.Factory(dataSourceFactory)
+                    .setExtractorFactory(hlsExtractorFactory)
                     .setAllowChunklessPreparation(false)
                     .createMediaSource(mediaItem)
             }
