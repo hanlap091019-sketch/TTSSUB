@@ -4,6 +4,7 @@ import com.google.gson.JsonParser
 import com.subdub.player.data.PrefsManager
 import com.subdub.player.model.SubtitleResult
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -223,14 +224,14 @@ class SubtitleRepository(
             val topImdbId = imdbCandidates.firstOrNull()?.id
 
             // Run all 4 subtitle providers concurrently!
-            val freeDeferred = kotlinx.coroutines.async {
+            val freeDeferred = async {
                 runCatching {
                     searchStremioFree(effectiveTitle, imdbCandidates, effSeason, effEpisode, wantVi, wantEn)
                 }.getOrElse { e ->
                     SourceFetchResult(status = "Free:lỗi ${e.javaClass.simpleName}")
                 }
             }
-            val subSourceDeferred = kotlinx.coroutines.async {
+            val subSourceDeferred = async {
                 if (prefs.subSourceApiKey.isNotBlank()) {
                     runCatching {
                         searchSubSourceFull(effectiveTitle, topImdbId, wantVi, wantEn, effSeason, effEpisode)
@@ -241,7 +242,7 @@ class SubtitleRepository(
                     SourceFetchResult(status = "SubSource:chưa có key")
                 }
             }
-            val subDlDeferred = kotlinx.coroutines.async {
+            val subDlDeferred = async {
                 if (prefs.subDlApiKey.isNotBlank()) {
                     runCatching {
                         searchSubDlFull(effectiveTitle, topImdbId, wantVi, nonViLangs, effSeason, effEpisode)
@@ -252,7 +253,7 @@ class SubtitleRepository(
                     SourceFetchResult(status = "SubDL:chưa có key")
                 }
             }
-            val osDeferred = kotlinx.coroutines.async {
+            val osDeferred = async {
                 if (prefs.openSubtitlesApiKey.isNotBlank()) {
                     runCatching {
                         searchOpenSubtitlesFull(effectiveTitle, wantVi, nonViLangs, effSeason, effEpisode)
