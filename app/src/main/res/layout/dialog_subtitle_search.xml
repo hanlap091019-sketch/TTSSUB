@@ -9,7 +9,7 @@
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="Tìm phụ đề tự động (SubDL / OpenSubtitles)"
+        android:text="Tìm phụ đề (SubDL / OpenSubtitles)"
         android:textColor="@color/accent"
         android:textSize="16sp"
         android:textStyle="bold" />
@@ -26,8 +26,36 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:background="#0F172A"
-            android:hint="@string/subtitle_search_hint"
+            android:hint="Tên phim (nên dùng tên tiếng Anh)…"
             android:inputType="text"
+            android:padding="10dp"
+            android:singleLine="true"
+            android:textColor="@color/text_primary"
+            android:textColorHint="@color/text_secondary" />
+
+        <EditText
+            android:id="@+id/etSeason"
+            android:layout_width="54dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:background="#0F172A"
+            android:gravity="center"
+            android:hint="S"
+            android:inputType="number"
+            android:padding="10dp"
+            android:singleLine="true"
+            android:textColor="@color/text_primary"
+            android:textColorHint="@color/text_secondary" />
+
+        <EditText
+            android:id="@+id/etEpisode"
+            android:layout_width="54dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:background="#0F172A"
+            android:gravity="center"
+            android:hint="E"
+            android:inputType="number"
             android:padding="10dp"
             android:singleLine="true"
             android:textColor="@color/text_primary"
@@ -37,9 +65,10 @@
             android:id="@+id/btnDoSearch"
             android:layout_width="wrap_content"
             android:layout_height="42dp"
-            android:layout_marginStart="8dp"
+            android:layout_marginStart="6dp"
             android:background="@drawable/btn_focus_bg"
             android:focusable="true"
+            android:minWidth="56dp"
             android:text="Tìm"
             android:textAllCaps="false"
             android:textColor="@color/text_primary" />

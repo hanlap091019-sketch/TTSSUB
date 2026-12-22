@@ -12,8 +12,17 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.ByteArrayInputStream
 import java.net.URLEncoder
 import java.nio.charset.Charset
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipInputStream
+
+data class ParsedMediaQuery(
+    val title: String,
+    val season: Int? = null,
+    val episode: Int? = null,
+    val year: Int? = null,
+    val isReliable: Boolean = false
+)
 
 class SubtitleRepository(
     private val prefs: PrefsManager
@@ -24,56 +33,161 @@ class SubtitleRepository(
         .followRedirects(true)
         .build()
 
-    /**
-     * Clean noisy video titles sent by CloudStream / Stremio / filenames
-     * into a clean search query (keeps optional SxxExx info).
-     */
-    fun extractCleanQuery(rawTitle: String): String {
-        if (rawTitle.isBlank()) return ""
-        var q = rawTitle
-            .replace(Regex("""\.(mp4|mkv|avi|m3u8|webm|ts)$""", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("""[._]+"""), " ")
-            .replace(Regex("""\b(1080p|720p|480p|2160p|4k|web-?dl|webrip|bluray|hdrip|x264|x265|hevc|aac|dts|vietsub|thuyet minh|sub|hd)\b""", RegexOption.IGNORE_CASE), " ")
-            .replace(Regex("""[\[\](){}]"""), " ")
-            .replace(Regex("""\s+"""), " ")
-            .trim()
-        // If too long, keep first 8 words
-        val words = q.split(" ")
-        if (words.size > 8) q = words.take(8).joinToString(" ")
-        return q
-    }
+    private val junkSourcesRegex = Regex(
+        """\b(kkphim|ophim|nguonc|rophim|motchill|phimmoi|phimsea|phimcc|subnhanh|bilutv|animevietsub|vtv|fpt|vidsrc|vidcloud|streamtape|doodstream|filemoon|mixdrop|upstream|superembed|hd|fhd|uhd|sd|cam|ts|hls|dash|auto|server|sv\d*|link\s*\d*|backup|vietsub|viet\s*sub|engsub|thuyet\s*minh|long\s*tieng|mirrorlist|master|index|playlist|stream|video|movie|source|cdn|vip)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val techTagsRegex = Regex(
+        """\b(1080p|720p|480p|360p|2160p|4k|8k|web-?dl|webrip|bluray|blu-ray|bdrip|hdrip|dvdrip|x264|x265|h264|h265|hevc|av1|aac|ac3|eac3|dts|ddp5\.?1|10bit|hdr|remux|proper|repack|extended|uncut|unrated)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val seasonEpRegex = Regex(
+        """(?i)(?:S(\d{1,2})\s*[._ -]*E(\d{1,3})|(\d{1,2})x(\d{1,3})|Season\s*(\d{1,2})\s*(?:Episode|Ep)\s*(\d{1,3}))"""
+    )
+
+    private val epOnlyRegex = Regex(
+        """(?i)\b(?:Tập|Tap|Episode|Ep\.?)\s*(\d{1,3})\b"""
+    )
+
+    private val yearRegex = Regex("""\b(19[5-9]\d|20[0-3]\d)\b""")
 
     /**
-     * Searches both SubDL API (Vietnamese priority) and OpenSubtitles REST API v1.
+     * Parses noisy video titles / filenames from CloudStream / Stremio / Nuvio
+     * into structured title + season + episode + year, and flags whether the title
+     * is reliable enough for automatic subtitle search.
      */
-    suspend fun search(query: String, languages: String = "VI,EN"): List<SubtitleResult> =
+    fun parseMediaQuery(rawTitle: String): ParsedMediaQuery {
+        if (rawTitle.isBlank()) return ParsedMediaQuery("", isReliable = false)
+
+        var q = rawTitle
+            .replace(Regex("""\.(mp4|mkv|avi|m3u8|m3u|webm|ts|mov|flv)$""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""[._|/+]+"""), " ")
+
+        var season: Int? = null
+        var episode: Int? = null
+        var year: Int? = null
+
+        seasonEpRegex.find(q)?.let { m ->
+            season = (m.groupValues[1].ifEmpty { m.groupValues[3].ifEmpty { m.groupValues[5] } }).toIntOrNull()
+            episode = (m.groupValues[2].ifEmpty { m.groupValues[4].ifEmpty { m.groupValues[6] } }).toIntOrNull()
+            q = q.replaceRange(m.range, " ")
+        }
+
+        if (episode == null) {
+            epOnlyRegex.find(q)?.let { m ->
+                episode = m.groupValues[1].toIntOrNull()
+                q = q.replaceRange(m.range, " ")
+            }
+        }
+
+        yearRegex.find(q)?.let { m ->
+            year = m.groupValues[1].toIntOrNull()
+            q = q.replaceRange(m.range, " ")
+        }
+
+        q = q
+            .replace(Regex("""[\[\](){}]"""), " ")
+            .replace(techTagsRegex, " ")
+            .replace(junkSourcesRegex, " ")
+            // Drop long numeric timestamps (e.g. 1797933720095) and hex hashes (>= 8 hex chars with digits)
+            .replace(Regex("""\b\d{5,}\b"""), " ")
+            .replace(Regex("""\b(?=[a-fA-F0-9]{8,}\b)(?=.*\d)[a-fA-F0-9]+\b"""), " ")
+            // Drop weird short stream IDs like s2, mCyx (mixed case with internal uppercase)
+            .replace(Regex("""\b[a-z]+[A-Z][a-zA-Z0-9]*\b"""), " ")
+            .replace(Regex("""\bs\d{1,2}\b""", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("""[-–—:]+"""), " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+
+        val words = q.split(" ").filter { it.isNotBlank() }
+        if (words.size > 7) {
+            q = words.take(7).joinToString(" ")
+        }
+
+        val letterCount = q.count { it.isLetter() }
+        val looksLikeGarbage = q.length < 3 ||
+            letterCount < 3 ||
+            q.all { it.isDigit() || it.isWhitespace() } ||
+            Regex("""(?i)^(part|ep|tap|clip|file|vid|watch|play|stream)\s*\d*$""").matches(q)
+
+        return ParsedMediaQuery(
+            title = q,
+            season = season,
+            episode = episode,
+            year = year,
+            isReliable = !looksLikeGarbage
+        )
+    }
+
+    fun extractCleanQuery(rawTitle: String): String = parseMediaQuery(rawTitle).title
+
+    /**
+     * Searches both SubDL API (Vietnamese priority) and OpenSubtitles REST API v1
+     * with optional season & episode filtering for much higher accuracy.
+     */
+    suspend fun search(
+        query: String,
+        languages: String = "VI,EN",
+        season: Int? = null,
+        episode: Int? = null
+    ): List<SubtitleResult> =
         withContext(Dispatchers.IO) {
-            val cleaned = query.trim()
-            if (cleaned.isEmpty()) return@withContext emptyList()
+            val parsed = parseMediaQuery(query)
+            val effectiveTitle = if (parsed.title.isNotBlank()) parsed.title else query.trim()
+            val effSeason = season ?: parsed.season
+            val effEpisode = episode ?: parsed.episode
+
+            if (effectiveTitle.isEmpty()) return@withContext emptyList()
 
             val results = mutableListOf<SubtitleResult>()
 
             if (prefs.subDlApiKey.isNotBlank()) {
-                runCatching { results.addAll(searchSubDl(cleaned, languages)) }
+                runCatching { results.addAll(searchSubDl(effectiveTitle, languages, effSeason, effEpisode)) }
             }
 
             if (prefs.openSubtitlesApiKey.isNotBlank()) {
-                runCatching { results.addAll(searchOpenSubtitles(cleaned, languages)) }
+                runCatching { results.addAll(searchOpenSubtitles(effectiveTitle, languages, effSeason, effEpisode)) }
             }
 
-            // Sort Vietnamese first
-            results.sortedBy { if (it.language.startsWith("vi", true)) 0 else 1 }
+            // Rank Vietnamese first, then exact episode matches
+            results.sortedWith(
+                compareBy<SubtitleResult> { if (it.language.startsWith("vi", true)) 0 else 1 }
+                    .thenBy { res ->
+                        if (effEpisode != null && matchesEpisodeTag(res.title, effSeason, effEpisode)) 0 else 1
+                    }
+            )
         }
 
-    private fun searchSubDl(query: String, languages: String): List<SubtitleResult> {
+    private fun matchesEpisodeTag(title: String, season: Int?, episode: Int): Boolean {
+        val lower = title.lowercase(Locale.US)
+        val ep2 = "%02d".format(episode)
+        if (season != null) {
+            val s2 = "%02d".format(season)
+            if (lower.contains("s${s2}e$ep2") || lower.contains("${season}x$ep2")) return true
+        }
+        return lower.contains("e$ep2") || lower.contains("ep$episode") || lower.contains("ep $episode")
+    }
+
+    private fun searchSubDl(
+        query: String,
+        languages: String,
+        season: Int?,
+        episode: Int?
+    ): List<SubtitleResult> {
         val encQuery = URLEncoder.encode(query, "UTF-8")
-        val encLang = URLEncoder.encode(languages.uppercase(), "UTF-8")
-        val url = "https://api.subdl.com/api/v1/subtitles" +
-            "?api_key=${URLEncoder.encode(prefs.subDlApiKey, "UTF-8")}" +
-            "&film_name=$encQuery&languages=$encLang&subs_per_page=15"
+        val encLang = URLEncoder.encode(languages.uppercase(Locale.US), "UTF-8")
+        val urlBuilder = StringBuilder("https://api.subdl.com/api/v1/subtitles")
+            .append("?api_key=").append(URLEncoder.encode(prefs.subDlApiKey, "UTF-8"))
+            .append("&film_name=").append(encQuery)
+            .append("&languages=").append(encLang)
+            .append("&subs_per_page=20")
+        if (season != null) urlBuilder.append("&season_number=").append(season)
+        if (episode != null) urlBuilder.append("&episode_number=").append(episode)
 
         val req = Request.Builder()
-            .url(url)
+            .url(urlBuilder.toString())
             .header("User-Agent", "SubDubPlayer/1.0")
             .build()
 
@@ -95,7 +209,7 @@ class SubtitleRepository(
                     SubtitleResult(
                         id = "subdl_${out.size}_${releaseName.hashCode()}",
                         title = releaseName,
-                        language = lang.uppercase(),
+                        language = lang.uppercase(Locale.US),
                         source = "SubDL",
                         downloadUrl = fullUrl,
                         isZip = fullUrl.endsWith(".zip", ignoreCase = true)
@@ -106,19 +220,29 @@ class SubtitleRepository(
         }
     }
 
-    private fun searchOpenSubtitles(query: String, languages: String): List<SubtitleResult> {
+    private fun searchOpenSubtitles(
+        query: String,
+        languages: String,
+        season: Int?,
+        episode: Int?
+    ): List<SubtitleResult> {
         val encQuery = URLEncoder.encode(query, "UTF-8")
-        val osLangs = languages.lowercase()
+        val osLangs = languages.lowercase(Locale.US)
             .split(",")
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .joinToString(",")
-        val url = "https://api.opensubtitles.com/api/v1/subtitles?query=$encQuery&languages=$osLangs&order_by=download_count"
+        val urlBuilder = StringBuilder("https://api.opensubtitles.com/api/v1/subtitles")
+            .append("?query=").append(encQuery)
+            .append("&languages=").append(osLangs)
+            .append("&order_by=download_count")
+        if (season != null) urlBuilder.append("&season_number=").append(season)
+        if (episode != null) urlBuilder.append("&episode_number=").append(episode)
 
         val req = Request.Builder()
-            .url(url)
+            .url(urlBuilder.toString())
             .header("Api-Key", prefs.openSubtitlesApiKey)
-            .header("User-Agent", "SubDubPlayer v1.0.0")
+            .header("User-Agent", "SubDubPlayer v1.0.8")
             .header("Accept", "application/json")
             .build()
 
@@ -144,7 +268,7 @@ class SubtitleRepository(
                     SubtitleResult(
                         id = "os_$fileId",
                         title = fileName,
-                        language = lang.uppercase(),
+                        language = lang.uppercase(Locale.US),
                         source = "OpenSubtitles",
                         downloadUrl = "",
                         fileId = fileId,
@@ -156,9 +280,6 @@ class SubtitleRepository(
         }
     }
 
-    /**
-     * Downloads a subtitle result (auto-extracting .srt/.vtt if inside a .zip archive).
-     */
     suspend fun downloadSubtitleText(result: SubtitleResult): String? =
         withContext(Dispatchers.IO) {
             when (result.source) {
@@ -177,7 +298,7 @@ class SubtitleRepository(
         val req = Request.Builder()
             .url("https://api.opensubtitles.com/api/v1/download")
             .header("Api-Key", prefs.openSubtitlesApiKey)
-            .header("User-Agent", "SubDubPlayer v1.0.0")
+            .header("User-Agent", "SubDubPlayer v1.0.8")
             .header("Accept", "application/json")
             .post(jsonBody.toRequestBody("application/json".toMediaType()))
             .build()
@@ -212,7 +333,7 @@ class SubtitleRepository(
         ZipInputStream(ByteArrayInputStream(zipBytes)).use { zis ->
             var entry = zis.nextEntry
             while (entry != null) {
-                val name = entry.name.lowercase()
+                val name = entry.name.lowercase(Locale.US)
                 if (!entry.isDirectory && (name.endsWith(".srt") || name.endsWith(".vtt") || name.endsWith(".ass"))) {
                     val data = zis.readBytes()
                     return decodeBestCharset(data)
@@ -225,7 +346,6 @@ class SubtitleRepository(
 
     private fun decodeBestCharset(bytes: ByteArray): String {
         val utf8 = String(bytes, Charsets.UTF_8)
-        // If replacement chars appear frequently, try Windows-1258 (Vietnamese legacy)
         val badChars = utf8.count { it == '\uFFFD' }
         return if (badChars > 5) {
             runCatching { String(bytes, Charset.forName("windows-1258")) }.getOrDefault(utf8)

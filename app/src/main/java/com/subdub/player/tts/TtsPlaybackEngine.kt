@@ -96,17 +96,16 @@ class TtsPlaybackEngine(
      */
     fun onCueActive(cues: List<SubtitleCue>, activeIndex: Int) {
         if (!prefs.aiDubEnabled || activeIndex < 0 || activeIndex >= cues.size) return
-
-        // Always keep next 4 cues warmed up in cache when using Edge TTS
-        if (prefs.ttsEngine == "edge") {
-            prefetchUpcoming(cues, activeIndex + 1, count = 4)
-        }
-
         if (activeIndex == lastSpokenCueIndex) return
         lastSpokenCueIndex = activeIndex
 
         val cue = cues[activeIndex]
         speakCue(cue)
+
+        // Warm up the next 2 cues gently behind the active cue
+        if (prefs.ttsEngine == "edge") {
+            prefetchUpcoming(cues, activeIndex + 1, count = 2)
+        }
     }
 
     private var lastRawText: String = ""

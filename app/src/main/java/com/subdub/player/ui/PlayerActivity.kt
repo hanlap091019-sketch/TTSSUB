@@ -49,6 +49,7 @@ import com.subdub.player.model.DisplaySettings
 import com.subdub.player.model.SubtitleCue
 import com.subdub.player.model.SubtitleResult
 import com.subdub.player.subtitle.GeminiTranslator
+import com.subdub.player.subtitle.ParsedMediaQuery
 import com.subdub.player.subtitle.SrtParser
 import com.subdub.player.subtitle.SubtitleRepository
 import com.subdub.player.tts.TtsPlaybackEngine
@@ -77,7 +78,7 @@ class PlayerActivity : AppCompatActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private var isSeeking = false
     private var videoTitle: String = ""
-    private var cleanQuery: String = ""
+    private var parsedQuery: ParsedMediaQuery = ParsedMediaQuery("")
 
     private var subtitleCues: List<SubtitleCue> = emptyList()
     private var subtitleOffsetMs: Long = 0L
@@ -171,7 +172,7 @@ class PlayerActivity : AppCompatActivity() {
             } else {
                 intentTitle
             }
-            cleanQuery = subRepo.extractCleanQuery(videoTitle)
+            parsedQuery = subRepo.parseMediaQuery(videoTitle)
             if (parsedMirrors.size > 1) {
                 binding.btnSwitchServer.visibility = View.VISIBLE
             }
@@ -179,7 +180,7 @@ class PlayerActivity : AppCompatActivity() {
         } else {
             currentUri = uri
             videoTitle = extractTitle(intent, uri)
-            cleanQuery = subRepo.extractCleanQuery(videoTitle)
+            parsedQuery = subRepo.parseMediaQuery(videoTitle)
             binding.tvPlayerTitle.text = videoTitle.ifBlank { uri.lastPathSegment ?: "Đang phát" }
             val detectedMime = detectMimeType(uri, intent.type)
             initPlayer(uri, headers, forcedMimeType = detectedMime)
@@ -189,11 +190,14 @@ class PlayerActivity : AppCompatActivity() {
         val passedSubUri = extractSubtitleUri(intent)
         if (passedSubUri != null) {
             loadSubtitleFromUri(passedSubUri)
-        } else if (prefs.autoSearchSub && cleanQuery.isNotBlank() &&
+        } else if (prefs.autoSearchSub &&
             (prefs.subDlApiKey.isNotBlank() || prefs.openSubtitlesApiKey.isNotBlank())
         ) {
-            // 2) CloudStream doesn't pass sub link -> auto search SubDL / OpenSubtitles
-            autoSearchAndLoadSubtitle(cleanQuery)
+            if (parsedQuery.isReliable) {
+                autoSearchAndLoadSubtitle(parsedQuery)
+            } else {
+                showBadge("Tên file không rõ tên phim -> bấm [Tìm Sub]")
+            }
         } else if (prefs.subDlApiKey.isBlank() && prefs.openSubtitlesApiKey.isBlank()) {
             showBadge("Chưa có sub -> bấm [Tìm Sub] hoặc nhập API key")
         }
@@ -780,7 +784,7 @@ class PlayerActivity : AppCompatActivity() {
                 scope = lifecycleScope,
                 prefs = prefs,
                 repository = subRepo,
-                initialQuery = cleanQuery,
+                initialParsed = parsedQuery,
                 onPickSubtitle = { res -> loadSubtitleResult(res) },
                 onRequestTranslate = { translateCurrentSubtitleWithGemini() }
             ).show()
@@ -951,15 +955,23 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
-    private fun autoSearchAndLoadSubtitle(query: String) {
-        showBadge("Đang tự tìm sub cho \"$query\"...")
+    private fun autoSearchAndLoadSubtitle(parsed: ParsedMediaQuery) {
+        val se = buildString {
+            if (parsed.season != null) append(" S${parsed.season}")
+            if (parsed.episode != null) append(" E${parsed.episode}")
+        }
+        showBadge("Đang tự tìm sub cho \"${parsed.title}$se\"...")
         lifecycleScope.launch {
-            val results = subRepo.search(query, "VI,EN")
+            val results = subRepo.search(
+                query = parsed.title,
+                languages = "VI,EN",
+                season = parsed.season,
+                episode = parsed.episode
+            )
             if (results.isEmpty()) {
                 showBadge("Không thấy sub tự động -> bấm [Tìm Sub]")
                 return@launch
             }
-            // Pick best Vietnamese match first, otherwise first result
             val best = results.firstOrNull { it.language.startsWith("VI", true) } ?: results.first()
             loadSubtitleResult(best)
         }

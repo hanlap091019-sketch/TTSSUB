@@ -1,9 +1,14 @@
 package com.subdub.player.tts
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import okhttp3.Dns
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
@@ -11,6 +16,8 @@ import okhttp3.WebSocketListener
 import okio.ByteString
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.net.Inet4Address
+import java.net.InetAddress
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -21,22 +28,39 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 
 /**
- * Direct Microsoft Edge Neural TTS client using OkHttp WebSocket with:
- * - Sec-MS-GEC v2 DRM token (<16-hex CS64>-<64-hex SHA256>)
- * - Mandatory MUID cookie & Edge 143 headers
- * - Automatic HTTP 403 Date-header clock-skew correction + retry
- * - Local MP3 cache for instant playback
+ * Resilient Microsoft Edge Neural TTS client:
+ * - Sec-MS-GEC v2 DRM token + mandatory MUID cookie
+ * - IPv4-first DNS + HTTP/1.1 WebSocket (avoids SocketException on flaky IPv6 / ISP middleboxes)
+ * - Serialized via Semaphore(1) so prefetching doesn't open 5 sockets at once and get reset
+ * - Automatic HTTP 403 clock-skew correction + retry
+ * - Automatic retry on SocketException + fallback between Bing & msedgeservices endpoints
  */
 class EdgeTtsClient(
     private val cacheDir: File
 ) {
     private val ttsCacheDir = File(cacheDir, "edge_tts_cache").apply { mkdirs() }
 
+    // Keep at most 1 live Edge TTS WebSocket handshake at a time to prevent connection resets
+    private val wsSemaphore = Semaphore(1)
+
     @Volatile
     var lastError: String? = null
         private set
 
+    // Prefer IPv4 addresses first (many VN ISPs / TV Boxes have broken IPv6 routes causing SocketException)
+    private val ipv4FirstDns = object : Dns {
+        override fun lookup(hostname: String): List<InetAddress> {
+            val all = Dns.SYSTEM.lookup(hostname)
+            val v4 = all.filterIsInstance<Inet4Address>()
+            val others = all.filter { it !is Inet4Address }
+            return if (v4.isNotEmpty()) v4 + others else all
+        }
+    }
+
     private val client = OkHttpClient.Builder()
+        .dns(ipv4FirstDns)
+        .protocols(listOf(Protocol.HTTP_1_1))
+        .retryOnConnectionFailure(true)
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .writeTimeout(12, TimeUnit.SECONDS)
@@ -60,30 +84,55 @@ class EdgeTtsClient(
             return@withContext outFile
         }
 
-        // First attempt with Sec-MS-GEC v2
-        var result = fetchViaWebSocket(clean, voice, ratePercent)
-
-        // If HTTP 403 with Date header (clock skew), adjust skew and retry once automatically
-        if (result.audioBytes == null && result.httpCode == 403 && !result.serverDateHeader.isNullOrBlank()) {
-            if (EdgeTtsDrm.adjustClockSkewFromDateHeader(result.serverDateHeader)) {
-                result = fetchViaWebSocket(clean, voice, ratePercent)
+        wsSemaphore.withPermit {
+            // Re-check cache after acquiring permit in case prefetch just finished it
+            if (outFile.exists() && outFile.length() > 512L) {
+                return@withPermit outFile
             }
-        }
 
-        val audioBytes = result.audioBytes
-        if (audioBytes == null || audioBytes.size < 256) {
-            lastError = result.errorMessage ?: "Không nhận được âm thanh"
-            return@withContext null
-        }
+            // Attempt 1: Primary Bing endpoint with Sec-MS-GEC v2
+            var result = fetchViaWebSocket(clean, voice, ratePercent, useSecondaryHost = false)
 
-        lastError = null
-        runCatching {
-            val tmp = File(ttsCacheDir, "$key.tmp")
-            tmp.writeBytes(audioBytes)
-            tmp.renameTo(outFile)
-            trimCacheIfNeeded()
-            outFile
-        }.getOrNull()
+            // If HTTP 403 with Date header (clock skew), adjust skew and retry
+            if (result.audioBytes == null && result.httpCode == 403 && !result.serverDateHeader.isNullOrBlank()) {
+                if (EdgeTtsDrm.adjustClockSkewFromDateHeader(result.serverDateHeader)) {
+                    result = fetchViaWebSocket(clean, voice, ratePercent, useSecondaryHost = false)
+                }
+            }
+
+            // Attempt 2: Transient SocketException / IO failure -> brief backoff + try secondary endpoint
+            if (result.audioBytes == null) {
+                delay(250L)
+                val second = fetchViaWebSocket(clean, voice, ratePercent, useSecondaryHost = true)
+                if (second.audioBytes != null) {
+                    result = second
+                } else {
+                    // Attempt 3: One more clean retry on primary host
+                    delay(250L)
+                    val third = fetchViaWebSocket(clean, voice, ratePercent, useSecondaryHost = false)
+                    if (third.audioBytes != null) {
+                        result = third
+                    } else if (second.errorMessage != null && result.errorMessage == null) {
+                        result = second
+                    }
+                }
+            }
+
+            val audioBytes = result.audioBytes
+            if (audioBytes == null || audioBytes.size < 256) {
+                lastError = result.errorMessage ?: "Không nhận được âm thanh"
+                return@withPermit null
+            }
+
+            lastError = null
+            runCatching {
+                val tmp = File(ttsCacheDir, "$key.tmp")
+                tmp.writeBytes(audioBytes)
+                tmp.renameTo(outFile)
+                trimCacheIfNeeded()
+                outFile
+            }.getOrNull()
+        }
     }
 
     private data class WsResult(
@@ -96,16 +145,26 @@ class EdgeTtsClient(
     private suspend fun fetchViaWebSocket(
         text: String,
         voice: String,
-        ratePercent: Int
+        ratePercent: Int,
+        useSecondaryHost: Boolean
     ): WsResult = suspendCancellableCoroutine { cont ->
         val connectionId = UUID.randomUUID().toString().replace("-", "")
         val secMsGec = EdgeTtsDrm.generateSecMsGecV2()
         val muid = EdgeTtsDrm.generateMuid()
-        val url = "wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1" +
-            "?TrustedClientToken=${EdgeTtsDrm.TRUSTED_CLIENT_TOKEN}" +
-            "&ConnectionId=$connectionId" +
-            "&Sec-MS-GEC=$secMsGec" +
-            "&Sec-MS-GEC-Version=${EdgeTtsDrm.SEC_MS_GEC_VERSION}"
+
+        val url = if (useSecondaryHost) {
+            "wss://api.msedgeservices.com/tts/cognitiveservices/websocket/v1" +
+                "?Ocp-Apim-Subscription-Key=${EdgeTtsDrm.TRUSTED_CLIENT_TOKEN}" +
+                "&ConnectionId=$connectionId" +
+                "&Sec-MS-GEC=$secMsGec" +
+                "&Sec-MS-GEC-Version=${EdgeTtsDrm.SEC_MS_GEC_VERSION}"
+        } else {
+            "wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1" +
+                "?TrustedClientToken=${EdgeTtsDrm.TRUSTED_CLIENT_TOKEN}" +
+                "&ConnectionId=$connectionId" +
+                "&Sec-MS-GEC=$secMsGec" +
+                "&Sec-MS-GEC-Version=${EdgeTtsDrm.SEC_MS_GEC_VERSION}"
+        }
 
         val request = Request.Builder()
             .url(url)
@@ -174,7 +233,11 @@ class EdgeTtsClient(
                     completed = true
                     val code = response?.code
                     val dateHdr = response?.header("Date")
-                    val err = if (code != null) "HTTP $code" else (t.javaClass.simpleName + ": " + (t.message ?: ""))
+                    val err = if (code != null) {
+                        "HTTP $code"
+                    } else {
+                        "${t.javaClass.simpleName}: ${t.message ?: ""}".trim()
+                    }
                     if (cont.isActive) {
                         cont.resume(WsResult(null, httpCode = code, serverDateHeader = dateHdr, errorMessage = err))
                     }

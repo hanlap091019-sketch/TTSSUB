@@ -4,12 +4,20 @@ import android.app.Dialog
 import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.os.Bundle
 import android.view.WindowManager
 import android.widget.SeekBar
 import com.subdub.player.data.LanConfigServer
 import com.subdub.player.data.PrefsManager
 import com.subdub.player.databinding.DialogSettingsBinding
+import com.subdub.player.tts.EdgeTtsClient
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 class SettingsDialog(
@@ -20,6 +28,8 @@ class SettingsDialog(
 
     private lateinit var binding: DialogSettingsBinding
     private var lanServer: LanConfigServer? = null
+    private val dialogScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var testPlayer: MediaPlayer? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,6 +58,51 @@ class SettingsDialog(
         }
 
         loadPrefsIntoUi()
+
+        binding.btnTestVoice.setOnClickListener {
+            val selectedVoice = if (binding.rbNamMinh.isChecked) {
+                PrefsManager.VOICE_NAM_MINH
+            } else {
+                PrefsManager.VOICE_HOAI_MY
+            }
+            binding.btnTestVoice.isEnabled = false
+            binding.tvTestVoiceStatus.text = "Đang kết nối Edge AI ($selectedVoice)..."
+            dialogScope.launch {
+                val client = EdgeTtsClient(context.cacheDir)
+                val file = client.synthesizeToFile(
+                    text = "Xin chào, giọng đọc AI đang hoạt động rất mượt mà.",
+                    voice = selectedVoice,
+                    ratePercent = 5
+                )
+                binding.btnTestVoice.isEnabled = true
+                if (file != null && file.exists()) {
+                    binding.tvTestVoiceStatus.text = "OK! Đang phát thử giọng Edge AI..."
+                    runCatching {
+                        testPlayer?.release()
+                        testPlayer = MediaPlayer().apply {
+                            setAudioAttributes(
+                                AudioAttributes.Builder()
+                                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                    .build()
+                            )
+                            setDataSource(file.absolutePath)
+                            prepare()
+                            setOnCompletionListener {
+                                it.release()
+                                if (testPlayer === it) testPlayer = null
+                                binding.tvTestVoiceStatus.text = "Edge AI hoạt động tốt!"
+                            }
+                            start()
+                        }
+                    }.onFailure { e ->
+                        binding.tvTestVoiceStatus.text = "Lỗi phát MP3: ${e.message}"
+                    }
+                } else {
+                    binding.tvTestVoiceStatus.text = "Lỗi: ${client.lastError ?: "Không rõ"}"
+                }
+            }
+        }
 
         binding.seekDuck.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
@@ -119,6 +174,9 @@ class SettingsDialog(
 
     override fun onStop() {
         super.onStop()
+        runCatching { testPlayer?.release() }
+        testPlayer = null
+        dialogScope.cancel()
         lanServer?.release()
         lanServer = null
     }

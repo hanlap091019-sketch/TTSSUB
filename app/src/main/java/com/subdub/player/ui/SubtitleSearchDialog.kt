@@ -15,6 +15,7 @@ import com.subdub.player.data.PrefsManager
 import com.subdub.player.databinding.DialogSubtitleSearchBinding
 import com.subdub.player.databinding.ItemSubtitleResultBinding
 import com.subdub.player.model.SubtitleResult
+import com.subdub.player.subtitle.ParsedMediaQuery
 import com.subdub.player.subtitle.SubtitleRepository
 import kotlinx.coroutines.launch
 
@@ -23,7 +24,7 @@ class SubtitleSearchDialog(
     private val scope: LifecycleCoroutineScope,
     private val prefs: PrefsManager,
     private val repository: SubtitleRepository,
-    private val initialQuery: String,
+    private val initialParsed: ParsedMediaQuery,
     private val onPickSubtitle: (SubtitleResult) -> Unit,
     private val onRequestTranslate: () -> Unit
 ) : Dialog(context) {
@@ -42,7 +43,7 @@ class SubtitleSearchDialog(
         window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             setLayout(
-                (context.resources.displayMetrics.widthPixels * 0.78f).toInt().coerceIn(360, 720),
+                (context.resources.displayMetrics.widthPixels * 0.82f).toInt().coerceIn(360, 760),
                 WindowManager.LayoutParams.WRAP_CONTENT
             )
         }
@@ -50,18 +51,27 @@ class SubtitleSearchDialog(
         binding.rvResults.layoutManager = LinearLayoutManager(context)
         binding.rvResults.adapter = adapter
 
-        binding.etSearchQuery.setText(initialQuery)
+        if (initialParsed.isReliable) {
+            binding.etSearchQuery.setText(initialParsed.title)
+        }
+        initialParsed.season?.let { binding.etSeason.setText(it.toString()) }
+        initialParsed.episode?.let { binding.etEpisode.setText(it.toString()) }
+
         binding.btnCloseSearch.setOnClickListener { dismiss() }
         binding.btnTranslateCurrent.setOnClickListener {
             onRequestTranslate()
             dismiss()
         }
         binding.btnDoSearch.setOnClickListener {
-            performSearch(binding.etSearchQuery.text.toString())
+            performSearch(
+                binding.etSearchQuery.text.toString(),
+                binding.etSeason.text.toString().toIntOrNull(),
+                binding.etEpisode.text.toString().toIntOrNull()
+            )
         }
 
-        if (initialQuery.isNotBlank()) {
-            performSearch(initialQuery)
+        if (initialParsed.isReliable && initialParsed.title.isNotBlank()) {
+            performSearch(initialParsed.title, initialParsed.season, initialParsed.episode)
         } else {
             updateNoKeyHint()
         }
@@ -71,11 +81,11 @@ class SubtitleSearchDialog(
         if (prefs.subDlApiKey.isBlank() && prefs.openSubtitlesApiKey.isBlank()) {
             binding.tvSearchStatus.text = "Chưa nhập API key SubDL hoặc OpenSubtitles trong Cài đặt."
         } else {
-            binding.tvSearchStatus.text = "Nhập tên phim rồi bấm Tìm."
+            binding.tvSearchStatus.text = "Nhập tên tiếng Anh của phim (và ô S / E nếu là phim bộ) rồi bấm Tìm."
         }
     }
 
-    private fun performSearch(query: String) {
+    private fun performSearch(query: String, season: Int?, episode: Int?) {
         if (prefs.subDlApiKey.isBlank() && prefs.openSubtitlesApiKey.isBlank()) {
             binding.tvSearchStatus.text = "Vào [Cài đặt] dán API key miễn phí của SubDL hoặc OpenSubtitles trước nhé."
             return
@@ -83,16 +93,20 @@ class SubtitleSearchDialog(
         val q = query.trim()
         if (q.isEmpty()) return
 
-        binding.tvSearchStatus.text = "Đang tìm phụ đề cho \"$q\"..."
+        val seInfo = buildString {
+            if (season != null) append(" S$season")
+            if (episode != null) append(" E$episode")
+        }
+        binding.tvSearchStatus.text = "Đang tìm phụ đề cho \"$q$seInfo\"..."
         binding.btnDoSearch.isEnabled = false
         scope.launch {
-            val results = repository.search(q, "VI,EN")
+            val results = repository.search(q, "VI,EN", season = season, episode = episode)
             binding.btnDoSearch.isEnabled = true
             adapter.submit(results)
             binding.tvSearchStatus.text = if (results.isEmpty()) {
-                "Không tìm thấy sub cho \"$q\". Thử gõ tên tiếng Anh ngắn gọn hơn."
+                "Không tìm thấy sub cho \"$q$seInfo\". Thử tên tiếng Anh ngắn hơn hoặc bỏ trống S/E."
             } else {
-                "Tìm thấy ${results.size} phụ đề (ưu tiên tiếng Việt):"
+                "Tìm thấy ${results.size} phụ đề (ưu tiên tiếng Việt & đúng tập):"
             }
         }
     }
