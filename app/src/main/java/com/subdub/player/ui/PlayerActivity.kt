@@ -171,7 +171,8 @@ class PlayerActivity : AppCompatActivity() {
     private fun initPlayer(
         uri: Uri,
         headers: Map<String, String>,
-        forcedMimeType: String? = null
+        forcedMimeType: String? = null,
+        forceProgressive: Boolean = false
     ) {
         releasePlayer()
 
@@ -191,6 +192,16 @@ class PlayerActivity : AppCompatActivity() {
         if (finalHeaders.keys.none { it.equals("Accept", ignoreCase = true) }) {
             finalHeaders["Accept"] = "*/*"
         }
+        // Some CloudStream hosts require Origin/Referer matching the stream host if caller omitted them
+        if (uri.scheme == "http" || uri.scheme == "https") {
+            val hostBase = "${uri.scheme}://${uri.host}"
+            if (finalHeaders.keys.none { it.equals("Referer", ignoreCase = true) }) {
+                finalHeaders["Referer"] = "$hostBase/"
+            }
+            if (finalHeaders.keys.none { it.equals("Origin", ignoreCase = true) }) {
+                finalHeaders["Origin"] = hostBase
+            }
+        }
 
         val httpFactory = OkHttpDataSource.Factory(okClient).apply {
             setUserAgent(ua)
@@ -207,12 +218,22 @@ class PlayerActivity : AppCompatActivity() {
         }
         val mediaItem = mediaItemBuilder.build()
 
-        val mediaSource = if (forcedMimeType == MimeTypes.APPLICATION_M3U8) {
-            HlsMediaSource.Factory(dataSourceFactory)
-                .setAllowChunklessPreparation(true)
-                .createMediaSource(mediaItem)
-        } else {
-            DefaultMediaSourceFactory(dataSourceFactory).createMediaSource(mediaItem)
+        val mediaSource = when {
+            forceProgressive -> {
+                val extractors = DefaultExtractorsFactory()
+                    .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES)
+                ProgressiveMediaSource.Factory(dataSourceFactory, extractors)
+                    .createMediaSource(mediaItem)
+            }
+            forcedMimeType == MimeTypes.APPLICATION_M3U8 -> {
+                // Chunkless preparation=false is safer for muxed Vietnamese HLS streams without CODECS tags
+                HlsMediaSource.Factory(dataSourceFactory)
+                    .setAllowChunklessPreparation(false)
+                    .createMediaSource(mediaItem)
+            }
+            else -> {
+                DefaultMediaSourceFactory(dataSourceFactory).createMediaSource(mediaItem)
+            }
         }
 
         player = ExoPlayer.Builder(this)
@@ -279,14 +300,99 @@ class PlayerActivity : AppCompatActivity() {
                             return
                         }
 
-                        val detail = error.cause?.message?.take(60)?.let { " ($it)" }.orEmpty()
-                        showBadge("Lỗi phát: ${error.errorCodeName}$detail")
+                        showPlaybackErrorDialog(error, uri, finalHeaders, ua)
                     }
                 })
             }
 
         handler.removeCallbacks(syncRunnable)
         handler.post(syncRunnable)
+    }
+
+    private fun showPlaybackErrorDialog(
+        error: PlaybackException,
+        uri: Uri,
+        headers: Map<String, String>,
+        userAgent: String
+    ) {
+        val codeName = error.errorCodeName
+        val causeName = error.cause?.javaClass?.simpleName.orEmpty()
+        val causeMsg = error.cause?.message.orEmpty()
+        val baseInfo = buildString {
+            append("Mã lỗi: $codeName (${error.errorCode})\n")
+            if (causeName.isNotBlank() || causeMsg.isNotBlank()) {
+                append("Chi tiết: $causeName: $causeMsg\n")
+            }
+            append("URL: ${uri.toString().take(180)}\n")
+            append("Đang kiểm tra phản hồi server...")
+        }
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Không phát được video")
+            .setMessage(baseInfo)
+            .setPositiveButton("Thử HLS") { _, _ ->
+                initPlayer(uri, currentHeaders, forcedMimeType = MimeTypes.APPLICATION_M3U8)
+            }
+            .setNeutralButton("Thử Progressive") { _, _ ->
+                initPlayer(uri, currentHeaders, forcedMimeType = null, forceProgressive = true)
+            }
+            .setNegativeButton("Đóng", null)
+            .create()
+        dialog.show()
+
+        if (uri.scheme == "http" || uri.scheme == "https") {
+            lifecycleScope.launch {
+                val probe = probeStreamUrl(uri.toString(), headers, userAgent)
+                val fullText = buildString {
+                    append("Mã lỗi: $codeName (${error.errorCode})\n")
+                    if (causeName.isNotBlank() || causeMsg.isNotBlank()) {
+                        append("Chi tiết: $causeName: $causeMsg\n")
+                    }
+                    append("URL: ${uri.toString().take(180)}\n\n")
+                    append(probe)
+                }
+                if (dialog.isShowing) {
+                    dialog.setMessage(fullText)
+                    dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnLongClickListener {
+                        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cm.setPrimaryClip(ClipData.newPlainText("SubDub Error", fullText))
+                        showBadge("Đã copy log lỗi!")
+                        true
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun probeStreamUrl(
+        url: String,
+        headers: Map<String, String>,
+        userAgent: String
+    ): String = withContext(Dispatchers.IO) {
+        runCatching {
+            val client = OkHttpClient.Builder()
+                .connectTimeout(8, TimeUnit.SECONDS)
+                .readTimeout(8, TimeUnit.SECONDS)
+                .followRedirects(true)
+                .followSslRedirects(true)
+                .build()
+            val reqBuilder = Request.Builder().url(url).header("User-Agent", userAgent)
+            headers.forEach { (k, v) ->
+                if (!k.equals("User-Agent", ignoreCase = true)) {
+                    reqBuilder.header(k, v)
+                }
+            }
+            client.newCall(reqBuilder.build()).execute().use { resp ->
+                val ct = resp.header("Content-Type") ?: "unknown"
+                val preview = resp.body?.source()?.let { src ->
+                    src.request(220)
+                    src.buffer.clone().readUtf8(src.buffer.size.coerceAtMost(220))
+                }.orEmpty().replace("\n", " ").trim()
+                "HTTP: ${resp.code} | Content-Type: $ct\nNội dung đầu: ${preview.take(200)}"
+            }
+        }.getOrElse { e ->
+            "Probe lỗi: ${e.javaClass.simpleName}: ${e.message}"
+        }
     }
 
     private fun setupControls() {
