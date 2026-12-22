@@ -49,7 +49,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:focusable="true"
-                android:text="Edge AI - Hoài My (Nữ VN - Khuyên dùng)"
+                android:text="Edge AI - Hoài My (Nữ miền Nam)"
                 android:textColor="@color/text_primary" />
 
             <RadioButton
@@ -57,7 +57,31 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:focusable="true"
-                android:text="Edge AI - Nam Minh (Nam VN)"
+                android:text="Edge AI - Nam Minh (Nam giọng Bắc)"
+                android:textColor="@color/text_primary" />
+
+            <RadioButton
+                android:id="@+id/rbGoogleBac"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:focusable="true"
+                android:text="Google TTS (Nữ giọng Bắc - HTTPS siêu ổn định)"
+                android:textColor="@color/text_primary" />
+
+            <RadioButton
+                android:id="@+id/rbEmmaMulti"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:focusable="true"
+                android:text="Edge AI - Emma Đa ngôn ngữ (Nữ giọng Bắc)"
+                android:textColor="@color/text_primary" />
+
+            <RadioButton
+                android:id="@+id/rbAndrewMulti"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:focusable="true"
+                android:text="Edge AI - Andrew Đa ngôn ngữ (Nam giọng Bắc)"
                 android:textColor="@color/text_primary" />
 
             <RadioButton
@@ -65,7 +89,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:focusable="true"
-                android:text="TTS mặc định của máy (Offline fallback)"
+                android:text="TTS mặc định của máy (Offline)"
                 android:textColor="@color/text_primary" />
         </RadioGroup>
 
@@ -84,7 +108,7 @@
                 android:focusable="true"
                 android:paddingStart="12dp"
                 android:paddingEnd="12dp"
-                android:text="🔊 Thử giọng Edge AI"
+                android:text="🔊 Thử giọng đã chọn"
                 android:textAllCaps="false"
                 android:textColor="@color/accent"
                 android:textSize="12sp" />

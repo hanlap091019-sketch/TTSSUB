@@ -123,9 +123,18 @@ class LanConfigServer(
         form["voice"]?.let { v ->
             when (v) {
                 "system" -> prefs.ttsEngine = "system"
+                "google" -> prefs.ttsEngine = "google"
                 PrefsManager.VOICE_NAM_MINH -> {
                     prefs.ttsEngine = "edge"
                     prefs.edgeVoice = PrefsManager.VOICE_NAM_MINH
+                }
+                PrefsManager.VOICE_EMMA_MULTI -> {
+                    prefs.ttsEngine = "edge"
+                    prefs.edgeVoice = PrefsManager.VOICE_EMMA_MULTI
+                }
+                PrefsManager.VOICE_ANDREW_MULTI -> {
+                    prefs.ttsEngine = "edge"
+                    prefs.edgeVoice = PrefsManager.VOICE_ANDREW_MULTI
                 }
                 else -> {
                     prefs.ttsEngine = "edge"
@@ -168,7 +177,10 @@ class LanConfigServer(
     private fun buildHtmlPage(saved: Boolean): String {
         val currentVoice = when {
             prefs.ttsEngine == "system" -> "system"
+            prefs.ttsEngine == "google" -> "google"
             prefs.edgeVoice == PrefsManager.VOICE_NAM_MINH -> PrefsManager.VOICE_NAM_MINH
+            prefs.edgeVoice == PrefsManager.VOICE_EMMA_MULTI -> PrefsManager.VOICE_EMMA_MULTI
+            prefs.edgeVoice == PrefsManager.VOICE_ANDREW_MULTI -> PrefsManager.VOICE_ANDREW_MULTI
             else -> PrefsManager.VOICE_HOAI_MY
         }
         val duckPct = (prefs.duckVolume * 100).toInt()
@@ -204,8 +216,11 @@ class LanConfigServer(
   <form method="POST" action="/save">
     <label>Giọng đọc AI</label>
     <select name="voice">
-      <option value="${PrefsManager.VOICE_HOAI_MY}" ${if (currentVoice == PrefsManager.VOICE_HOAI_MY) "selected" else ""}>Edge AI - Hoài My (Nữ VN - Khuyên dùng)</option>
-      <option value="${PrefsManager.VOICE_NAM_MINH}" ${if (currentVoice == PrefsManager.VOICE_NAM_MINH) "selected" else ""}>Edge AI - Nam Minh (Nam VN)</option>
+      <option value="${PrefsManager.VOICE_HOAI_MY}" ${if (currentVoice == PrefsManager.VOICE_HOAI_MY) "selected" else ""}>Edge AI - Hoài My (Nữ miền Nam)</option>
+      <option value="${PrefsManager.VOICE_NAM_MINH}" ${if (currentVoice == PrefsManager.VOICE_NAM_MINH) "selected" else ""}>Edge AI - Nam Minh (Nam giọng Bắc)</option>
+      <option value="google" ${if (currentVoice == "google") "selected" else ""}>Google TTS (Nữ giọng Bắc - HTTPS siêu ổn định)</option>
+      <option value="${PrefsManager.VOICE_EMMA_MULTI}" ${if (currentVoice == PrefsManager.VOICE_EMMA_MULTI) "selected" else ""}>Edge AI - Emma Đa ngôn ngữ (Nữ giọng Bắc)</option>
+      <option value="${PrefsManager.VOICE_ANDREW_MULTI}" ${if (currentVoice == PrefsManager.VOICE_ANDREW_MULTI) "selected" else ""}>Edge AI - Andrew Đa ngôn ngữ (Nam giọng Bắc)</option>
       <option value="system" ${if (currentVoice == "system") "selected" else ""}>TTS mặc định của máy (Offline)</option>
     </select>
 

@@ -15,7 +15,7 @@ class PrefsManager(context: Context) {
         set(value) = prefs.edit().putBoolean("ai_dub_enabled", value).apply()
 
     var ttsEngine: String
-        // "edge" or "system"
+        // "edge", "google", or "system"
         get() = prefs.getString("tts_engine", "edge") ?: "edge"
         set(value) = prefs.edit().putString("tts_engine", value).apply()
 
@@ -88,6 +88,8 @@ class PrefsManager(context: Context) {
     companion object {
         const val VOICE_HOAI_MY = "vi-VN-HoaiMyNeural"
         const val VOICE_NAM_MINH = "vi-VN-NamMinhNeural"
+        const val VOICE_EMMA_MULTI = "en-US-EmmaMultilingualNeural"
+        const val VOICE_ANDREW_MULTI = "en-US-AndrewMultilingualNeural"
         const val VOICE_EN_ARIA = "en-US-AriaNeural"
     }
 }

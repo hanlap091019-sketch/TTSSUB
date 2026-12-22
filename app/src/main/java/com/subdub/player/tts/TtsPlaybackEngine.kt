@@ -103,7 +103,7 @@ class TtsPlaybackEngine(
         speakCue(cue)
 
         // Warm up the next 2 cues gently behind the active cue
-        if (prefs.ttsEngine == "edge") {
+        if (prefs.ttsEngine == "edge" || prefs.ttsEngine == "google") {
             prefetchUpcoming(cues, activeIndex + 1, count = 2)
         }
     }
@@ -132,6 +132,7 @@ class TtsPlaybackEngine(
     }
 
     private fun prefetchUpcoming(cues: List<SubtitleCue>, startIndex: Int, count: Int) {
+        val engine = prefs.ttsEngine
         val ratePercent = ((prefs.baseSpeechRate - 1.0f) * 100f).roundToInt().coerceIn(-25, 50)
         val voice = prefs.edgeVoice
 
@@ -140,7 +141,11 @@ class TtsPlaybackEngine(
             val text = cues[i].cleanText
             if (text.isBlank()) continue
             prefetchJobs[i] = scope.launch(Dispatchers.IO) {
-                edgeClient.synthesizeToFile(text, voice, ratePercent)
+                if (engine == "google") {
+                    edgeClient.synthesizeViaGoogleFallback(text, "vi")
+                } else {
+                    edgeClient.synthesizeToFile(text, voice, ratePercent)
+                }
             }
         }
     }
@@ -162,15 +167,29 @@ class TtsPlaybackEngine(
         }
 
         speakJob = scope.launch {
+            if (prefs.ttsEngine == "google") {
+                val file = edgeClient.synthesizeViaGoogleFallback(text, "vi")
+                if (file != null && file.exists()) {
+                    playMp3File(file, cue.durationMs, baseSpeed = prefs.baseSpeechRate)
+                } else {
+                    val reason = edgeClient.lastError?.take(45)?.let { " ($it)" }.orEmpty()
+                    onStatusMessage("Google TTS lỗi$reason -> dùng TTS máy")
+                    speakWithSystemTts(text)
+                }
+                return@launch
+            }
+
             val ratePercent = ((prefs.baseSpeechRate - 1.0f) * 100f).roundToInt().coerceIn(-25, 50)
+            var usedGoogleFallback = false
             var file = edgeClient.synthesizeToFile(text, prefs.edgeVoice, ratePercent)
             if (file == null || !file.exists()) {
-                // Fallback 1: Google Translate TTS over plain HTTPS (natural VN voice, no WebSocket)
-                val lang = if (prefs.edgeVoice.startsWith("en", ignoreCase = true)) "en" else "vi"
-                file = edgeClient.synthesizeViaGoogleFallback(text, lang)
+                // Fallback 1: Google Translate TTS over plain HTTPS (Northern VN voice, no WebSocket)
+                usedGoogleFallback = true
+                file = edgeClient.synthesizeViaGoogleFallback(text, "vi")
             }
             if (file != null && file.exists()) {
-                playMp3File(file, cue.durationMs)
+                val baseSpeed = if (usedGoogleFallback) prefs.baseSpeechRate else 1.0f
+                playMp3File(file, cue.durationMs, baseSpeed = baseSpeed)
             } else {
                 // Fallback 2: Offline Android system TTS
                 val reason = edgeClient.lastError?.take(45)?.let { " ($it)" }.orEmpty()
@@ -180,7 +199,11 @@ class TtsPlaybackEngine(
         }
     }
 
-    private suspend fun playMp3File(file: File, targetDurationMs: Long) =
+    private suspend fun playMp3File(
+        file: File,
+        targetDurationMs: Long,
+        baseSpeed: Float = 1.0f
+    ) =
         withContext(Dispatchers.Main.immediate) {
             runCatching {
                 val mp = MediaPlayer().apply {
@@ -196,10 +219,11 @@ class TtsPlaybackEngine(
                     // Smart speed-up if Vietnamese line is longer than cue duration
                     val audioMs = duration.toLong().coerceAtLeast(1L)
                     val safeTarget = targetDurationMs.coerceAtLeast(800L)
-                    val speed = if (audioMs > safeTarget + 250L) {
-                        (audioMs.toFloat() / safeTarget.toFloat()).coerceIn(1.0f, 1.45f)
+                    val effectiveAudioMs = (audioMs / baseSpeed.coerceIn(0.75f, 1.6f)).toLong()
+                    val speed = if (effectiveAudioMs > safeTarget + 250L) {
+                        (audioMs.toFloat() / safeTarget.toFloat()).coerceIn(baseSpeed, 1.55f)
                     } else {
-                        1.0f
+                        baseSpeed.coerceIn(0.75f, 1.6f)
                     }
                     runCatching {
                         playbackParams = PlaybackParams().setSpeed(speed)

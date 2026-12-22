@@ -60,23 +60,38 @@ class SettingsDialog(
         loadPrefsIntoUi()
 
         binding.btnTestVoice.setOnClickListener {
-            val selectedVoice = if (binding.rbNamMinh.isChecked) {
-                PrefsManager.VOICE_NAM_MINH
-            } else {
-                PrefsManager.VOICE_HOAI_MY
+            val testText = "Xin chào, giọng đọc AI đang hoạt động rất mượt mà."
+            val checkedId = binding.rgVoice.checkedRadioButtonId
+            if (checkedId == binding.rbSystemTts.id) {
+                binding.tvTestVoiceStatus.text = "TTS mặc định dùng giọng offline có sẵn trong máy Android."
+                return@setOnClickListener
             }
+
+            val isGoogle = checkedId == binding.rbGoogleBac.id
+            val selectedVoice = when (checkedId) {
+                binding.rbNamMinh.id -> PrefsManager.VOICE_NAM_MINH
+                binding.rbEmmaMulti.id -> PrefsManager.VOICE_EMMA_MULTI
+                binding.rbAndrewMulti.id -> PrefsManager.VOICE_ANDREW_MULTI
+                else -> PrefsManager.VOICE_HOAI_MY
+            }
+            val label = if (isGoogle) "Google TTS (Giọng Bắc)" else "Edge AI ($selectedVoice)"
+
             binding.btnTestVoice.isEnabled = false
-            binding.tvTestVoiceStatus.text = "Đang kết nối Edge AI ($selectedVoice)..."
+            binding.tvTestVoiceStatus.text = "Đang kết nối $label..."
             dialogScope.launch {
                 val client = EdgeTtsClient(context.cacheDir)
-                val file = client.synthesizeToFile(
-                    text = "Xin chào, giọng đọc AI đang hoạt động rất mượt mà.",
-                    voice = selectedVoice,
-                    ratePercent = 5
-                )
+                val file = if (isGoogle) {
+                    client.synthesizeViaGoogleFallback(testText, "vi")
+                } else {
+                    client.synthesizeToFile(
+                        text = testText,
+                        voice = selectedVoice,
+                        ratePercent = 5
+                    )
+                }
                 binding.btnTestVoice.isEnabled = true
                 if (file != null && file.exists()) {
-                    binding.tvTestVoiceStatus.text = "OK! Đang phát thử giọng Edge AI..."
+                    binding.tvTestVoiceStatus.text = "OK! Đang phát thử $label..."
                     runCatching {
                         testPlayer?.release()
                         testPlayer = MediaPlayer().apply {
@@ -91,7 +106,7 @@ class SettingsDialog(
                             setOnCompletionListener {
                                 it.release()
                                 if (testPlayer === it) testPlayer = null
-                                binding.tvTestVoiceStatus.text = "Edge AI hoạt động tốt!"
+                                binding.tvTestVoiceStatus.text = "$label hoạt động tốt!"
                             }
                             start()
                         }
@@ -127,9 +142,20 @@ class SettingsDialog(
                 binding.rbSystemTts.id -> {
                     prefs.ttsEngine = "system"
                 }
+                binding.rbGoogleBac.id -> {
+                    prefs.ttsEngine = "google"
+                }
                 binding.rbNamMinh.id -> {
                     prefs.ttsEngine = "edge"
                     prefs.edgeVoice = PrefsManager.VOICE_NAM_MINH
+                }
+                binding.rbEmmaMulti.id -> {
+                    prefs.ttsEngine = "edge"
+                    prefs.edgeVoice = PrefsManager.VOICE_EMMA_MULTI
+                }
+                binding.rbAndrewMulti.id -> {
+                    prefs.ttsEngine = "edge"
+                    prefs.edgeVoice = PrefsManager.VOICE_ANDREW_MULTI
                 }
                 else -> {
                     prefs.ttsEngine = "edge"
@@ -152,7 +178,10 @@ class SettingsDialog(
     private fun loadPrefsIntoUi() {
         when {
             prefs.ttsEngine == "system" -> binding.rbSystemTts.isChecked = true
+            prefs.ttsEngine == "google" -> binding.rbGoogleBac.isChecked = true
             prefs.edgeVoice == PrefsManager.VOICE_NAM_MINH -> binding.rbNamMinh.isChecked = true
+            prefs.edgeVoice == PrefsManager.VOICE_EMMA_MULTI -> binding.rbEmmaMulti.isChecked = true
+            prefs.edgeVoice == PrefsManager.VOICE_ANDREW_MULTI -> binding.rbAndrewMulti.isChecked = true
             else -> binding.rbHoaiMy.isChecked = true
         }
 

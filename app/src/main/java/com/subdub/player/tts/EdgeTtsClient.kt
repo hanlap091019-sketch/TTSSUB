@@ -98,7 +98,19 @@ class EdgeTtsClient(
                 }
             }
 
-            // Attempt 2: Try secondary msedgeservices v2 endpoint on failure
+            // Attempt 2: Retry primary Bing endpoint once with a fresh ConnectionId + MUID
+            // (fixes known Microsoft Edge intermittent empty-audio drops on NamMinhNeural)
+            if (result.audioBytes == null) {
+                delay(300L)
+                val retryPrimary = fetchViaWebSocket(clean, voice, ratePercent, useSecondaryHost = false)
+                if (retryPrimary.audioBytes != null) {
+                    result = retryPrimary
+                } else if (!retryPrimary.errorMessage.isNullOrBlank()) {
+                    result = retryPrimary
+                }
+            }
+
+            // Attempt 3: Last-resort secondary msedgeservices endpoint (keep primary error if secondary fails)
             if (result.audioBytes == null) {
                 delay(200L)
                 val second = fetchViaWebSocket(clean, voice, ratePercent, useSecondaryHost = true)
@@ -109,7 +121,7 @@ class EdgeTtsClient(
 
             val audioBytes = result.audioBytes
             if (audioBytes == null || audioBytes.size < 256) {
-                lastError = result.errorMessage ?: "Không nhận được âm thanh"
+                lastError = result.errorMessage ?: "Không nhận được âm thanh ($voice)"
                 return@withPermit null
             }
 
@@ -119,37 +131,77 @@ class EdgeTtsClient(
     }
 
     /**
-     * Plain HTTPS Google Translate TTS fallback (natural Vietnamese female voice, no WebSocket needed).
+     * Plain HTTPS Google Translate TTS (natural Northern Vietnamese / Hanoi female voice).
+     * Splits long subtitle lines (>180 chars) into chunks and concatenates MP3 frames seamlessly.
      */
     suspend fun synthesizeViaGoogleFallback(
         text: String,
         lang: String = "vi"
     ): File? = withContext(Dispatchers.IO) {
-        val clean = text.trim().take(200)
+        val clean = text.trim()
         if (clean.isEmpty()) return@withContext null
 
-        val key = sha256("gtts|$lang|$clean")
+        val key = sha256("gtts_v2|$lang|$clean")
         val outFile = File(ttsCacheDir, "$key.mp3")
         if (outFile.exists() && outFile.length() > 512L) {
             return@withContext outFile
         }
 
-        val enc = URLEncoder.encode(clean, "UTF-8")
-        val url = "https://translate.google.com/translate_tts?ie=UTF-8&tl=$lang&client=tw-ob&q=$enc"
-        val req = Request.Builder()
-            .url(url)
-            .header("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36")
-            .header("Referer", "https://translate.google.com/")
-            .build()
+        val chunks = splitForGoogleTts(clean, maxLen = 180)
+        val combined = ByteArrayOutputStream()
 
-        runCatching {
-            client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@withContext null
-                val bytes = resp.body?.bytes() ?: return@withContext null
-                if (bytes.size < 256) return@withContext null
-                saveAudio(outFile, key, bytes)
+        for (chunk in chunks) {
+            val enc = URLEncoder.encode(chunk, "UTF-8")
+            val url = "https://translate.google.com/translate_tts?ie=UTF-8&tl=$lang&client=tw-ob&q=$enc"
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36")
+                .header("Referer", "https://translate.google.com/")
+                .build()
+
+            val bytes = runCatching {
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        lastError = "Google TTS HTTP ${resp.code}"
+                        return@use null
+                    }
+                    resp.body?.bytes()
+                }
+            }.onFailure { e ->
+                lastError = "Google TTS: ${e.javaClass.simpleName}: ${e.message ?: ""}".trim()
+            }.getOrNull()
+
+            if (bytes == null || bytes.size < 128) {
+                return@withContext null
             }
-        }.getOrNull()
+            combined.write(bytes)
+        }
+
+        val allBytes = combined.toByteArray()
+        if (allBytes.size < 256) return@withContext null
+        lastError = null
+        saveAudio(outFile, key, allBytes)
+    }
+
+    private fun splitForGoogleTts(text: String, maxLen: Int): List<String> {
+        if (text.length <= maxLen) return listOf(text)
+        val out = mutableListOf<String>()
+        var remaining = text.trim()
+        while (remaining.length > maxLen) {
+            val slice = remaining.substring(0, maxLen)
+            val breakIdx = listOf(
+                slice.lastIndexOf(". "),
+                slice.lastIndexOf("! "),
+                slice.lastIndexOf("? "),
+                slice.lastIndexOf(", "),
+                slice.lastIndexOf(' ')
+            ).firstOrNull { it >= maxLen / 3 } ?: maxLen
+            val part = remaining.substring(0, breakIdx).trim()
+            if (part.isNotEmpty()) out.add(part)
+            remaining = remaining.substring(breakIdx).trim()
+        }
+        if (remaining.isNotEmpty()) out.add(remaining)
+        return out
     }
 
     private fun saveAudio(outFile: File, key: String, bytes: ByteArray): File? {
@@ -301,24 +353,6 @@ class EdgeTtsClient(
         }
     }
 
-    /**
-     * Converts short voice ID like "vi-VN-HoaiMyNeural" to the full format expected by Microsoft Edge:
-     * "Microsoft Server Speech Text to Speech Voice (vi-VN, HoaiMyNeural)"
-     */
-    private fun toFullEdgeVoiceName(voice: String): String {
-        if (voice.startsWith("Microsoft Server Speech Text to Speech Voice")) return voice
-        val m = Regex("""^([a-z]{2,}(?:-[A-Z][a-z]{3})?)-([A-Z]{2,})-(.+Neural)$""").matchEntire(voice.trim())
-            ?: return voice
-        val lang = m.groupValues[1]
-        var region = m.groupValues[2]
-        var name = m.groupValues[3]
-        if (name.contains("-")) {
-            region = "$region-${name.substringBefore("-")}"
-            name = name.substringAfter("-")
-        }
-        return "Microsoft Server Speech Text to Speech Voice ($lang-$region, $name)"
-    }
-
     private fun trimCacheIfNeeded() {
         val files = ttsCacheDir.listFiles() ?: return
         if (files.size <= 80) return
@@ -350,5 +384,23 @@ class EdgeTtsClient(
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " +
                 "Chrome/${EdgeTtsDrm.CHROMIUM_MAJOR_VERSION}.0.0.0 Safari/537.36 " +
                 "Edg/${EdgeTtsDrm.CHROMIUM_MAJOR_VERSION}.0.0.0"
+
+        /**
+         * Converts short voice ID like "vi-VN-HoaiMyNeural" to the full format expected by Microsoft Edge:
+         * "Microsoft Server Speech Text to Speech Voice (vi-VN, HoaiMyNeural)"
+         */
+        internal fun toFullEdgeVoiceName(voice: String): String {
+            if (voice.startsWith("Microsoft Server Speech Text to Speech Voice")) return voice
+            val m = Regex("""^([a-z]{2,}(?:-[A-Z][a-z]{3})?)-([A-Z]{2,})-(.+Neural)$""").matchEntire(voice.trim())
+                ?: return voice
+            val lang = m.groupValues[1]
+            var region = m.groupValues[2]
+            var name = m.groupValues[3]
+            if (name.contains("-")) {
+                region = "$region-${name.substringBefore("-")}"
+                name = name.substringAfter("-")
+            }
+            return "Microsoft Server Speech Text to Speech Voice ($lang-$region, $name)"
+        }
     }
 }

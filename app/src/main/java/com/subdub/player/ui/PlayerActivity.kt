@@ -192,16 +192,12 @@ class PlayerActivity : AppCompatActivity() {
         val passedSubUri = extractSubtitleUri(intent)
         if (passedSubUri != null) {
             loadSubtitleFromUri(passedSubUri)
-        } else if (prefs.autoSearchSub &&
-            (prefs.subDlApiKey.isNotBlank() || prefs.openSubtitlesApiKey.isNotBlank())
-        ) {
+        } else if (prefs.autoSearchSub) {
             if (parsedQuery.isReliable) {
                 autoSearchAndLoadSubtitle(parsedQuery)
             } else {
                 showBadge("Tên file không rõ tên phim -> bấm [Tìm Sub]")
             }
-        } else if (prefs.subDlApiKey.isBlank() && prefs.openSubtitlesApiKey.isBlank()) {
-            showBadge("Chưa có sub -> bấm [Tìm Sub] hoặc nhập API key")
         }
     }
 

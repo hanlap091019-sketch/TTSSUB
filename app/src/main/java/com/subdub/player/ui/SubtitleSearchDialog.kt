@@ -117,18 +117,15 @@ class SubtitleSearchDialog(
     }
 
     private fun updateNoKeyHint() {
-        if (prefs.subDlApiKey.isBlank() && prefs.openSubtitlesApiKey.isBlank()) {
-            binding.tvSearchStatus.text = "Chưa nhập API key SubDL hoặc OpenSubtitles trong Cài đặt."
+        val extra = if (prefs.subDlApiKey.isBlank() && prefs.openSubtitlesApiKey.isBlank()) {
+            " (dùng nguồn Free không cần key; có thể thêm key SubDL trong Cài đặt)"
         } else {
-            binding.tvSearchStatus.text = "Nhập tên tiếng Anh của phim (và ô S / E nếu là phim bộ) rồi bấm Tìm."
+            ""
         }
+        binding.tvSearchStatus.text = "Nhập tên tiếng Anh hoặc mã IMDb (tt...) + S/E nếu phim bộ rồi bấm Tìm$extra."
     }
 
     private fun performSearch(query: String, season: Int?, episode: Int?) {
-        if (prefs.subDlApiKey.isBlank() && prefs.openSubtitlesApiKey.isBlank()) {
-            binding.tvSearchStatus.text = "Vào [Cài đặt] dán API key miễn phí của SubDL hoặc OpenSubtitles trước nhé."
-            return
-        }
         val q = query.trim()
         if (q.isEmpty()) return
 
@@ -141,16 +138,17 @@ class SubtitleSearchDialog(
         binding.tvSearchStatus.text = "Đang tìm phụ đề cho \"$q$seInfo\"..."
         binding.btnDoSearch.isEnabled = false
         scope.launch {
-            val results = repository.search(q, "VI,EN", season = season, episode = episode)
+            val outcome = repository.searchWithDiagnostics(q, "VI,EN", season = season, episode = episode)
+            val results = outcome.results
             binding.btnDoSearch.isEnabled = true
             searchState.results = results
             adapter.submit(results)
             val viCount = results.count { it.language.startsWith("VI", ignoreCase = true) }
             val otherCount = results.size - viCount
             val status = if (results.isEmpty()) {
-                "Không tìm thấy sub cho \"$q$seInfo\". Thử tên tiếng Anh ngắn hơn hoặc bỏ trống S/E."
+                "Không thấy sub cho \"$q$seInfo\" [${outcome.sourceSummary}]. Thử tên tiếng Anh ngắn hơn hoặc mã IMDb (tt...)."
             } else {
-                "Tìm thấy $viCount sub Việt + $otherCount sub Anh (ưu tiên tiếng Việt lên đầu):"
+                "Tìm thấy $viCount sub Việt + $otherCount sub Anh [${outcome.sourceSummary}]:"
             }
             searchState.statusText = status
             binding.tvSearchStatus.text = status

@@ -11,4 +11,24 @@ class EdgeTtsDrmTest {
         val actual = EdgeTtsDrm.generateSecMsGecV2(1766400000.0)
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun voiceNameMappingMatchesMicrosoftFormat() {
+        assertEquals(
+            "Microsoft Server Speech Text to Speech Voice (vi-VN, HoaiMyNeural)",
+            EdgeTtsClient.toFullEdgeVoiceName("vi-VN-HoaiMyNeural")
+        )
+        assertEquals(
+            "Microsoft Server Speech Text to Speech Voice (vi-VN, NamMinhNeural)",
+            EdgeTtsClient.toFullEdgeVoiceName("vi-VN-NamMinhNeural")
+        )
+        assertEquals(
+            "Microsoft Server Speech Text to Speech Voice (en-US, EmmaMultilingualNeural)",
+            EdgeTtsClient.toFullEdgeVoiceName("en-US-EmmaMultilingualNeural")
+        )
+        assertEquals(
+            "Microsoft Server Speech Text to Speech Voice (en-US, AndrewMultilingualNeural)",
+            EdgeTtsClient.toFullEdgeVoiceName("en-US-AndrewMultilingualNeural")
+        )
+    }
 }

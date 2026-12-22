@@ -123,63 +123,134 @@ class SubtitleRepository(
 
     fun extractCleanQuery(rawTitle: String): String = parseMediaQuery(rawTitle).title
 
-    /**
-     * Queries VIETNAMESE ("VI") in dedicated API calls FIRST so popular English releases
-     * never crowd Vietnamese subtitles off page 1 (especially on older movies).
-     * English results are fetched separately and appended below Vietnamese results.
-     */
+    data class SearchOutcome(
+        val results: List<SubtitleResult>,
+        val sourceSummary: String
+    )
+
+    private data class SourceFetchResult(
+        val vi: List<SubtitleResult> = emptyList(),
+        val other: List<SubtitleResult> = emptyList(),
+        val status: String
+    )
+
+    private data class ImdbCandidate(
+        val id: String,
+        val title: String,
+        val year: Int?,
+        val isSeries: Boolean
+    )
+
+    private data class SubDlPageResult(
+        val items: List<SubtitleResult>,
+        val sdIds: List<Pair<Long, String>>,
+        val error: String? = null
+    )
+
     suspend fun search(
         query: String,
         languages: String = "VI,EN",
         season: Int? = null,
         episode: Int? = null
-    ): List<SubtitleResult> =
+    ): List<SubtitleResult> = searchWithDiagnostics(query, languages, season, episode).results
+
+    /**
+     * Searches 3 sources in parallel-safe order, prioritizing VIETNAMESE ("VI") and unlimited free sources first:
+     * 1) Free-OSv3 (Stremio OpenSubtitles v3 + IMDb lookup): ZERO API key, NO 5/day limit, direct .srt!
+     * 2) SubDL API v1 (free key: 300/day) with unpack=1 + multi-result sd_id fallback
+     * 3) OpenSubtitles REST v1 (free key: 5/day anonymous limit — placed after unlimited sources)
+     */
+    suspend fun searchWithDiagnostics(
+        query: String,
+        languages: String = "VI,EN",
+        season: Int? = null,
+        episode: Int? = null
+    ): SearchOutcome =
         withContext(Dispatchers.IO) {
-            val parsed = parseMediaQuery(query)
-            val effectiveTitle = if (parsed.title.isNotBlank()) parsed.title else query.trim()
+            val rawTrim = query.trim()
+            val isImdbId = Regex("""^tt\d{5,}$""", RegexOption.IGNORE_CASE).matches(rawTrim)
+            val parsed = if (isImdbId) ParsedMediaQuery(rawTrim, season, episode, isReliable = true) else parseMediaQuery(rawTrim)
+            val effectiveTitle = if (parsed.title.isNotBlank()) parsed.title else rawTrim
             val effSeason = season ?: parsed.season
             val effEpisode = episode ?: parsed.episode
 
-            if (effectiveTitle.isEmpty()) return@withContext emptyList()
+            if (effectiveTitle.isEmpty()) return@withContext SearchOutcome(emptyList(), "Từ khóa rỗng")
 
             val wantedLangs = languages.uppercase(Locale.US)
                 .split(",")
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
-
-            val viResults = mutableListOf<SubtitleResult>()
-            val otherResults = mutableListOf<SubtitleResult>()
-
-            // 1) Dedicated Vietnamese-only queries first!
-            if (wantedLangs.contains("VI")) {
-                if (prefs.subDlApiKey.isNotBlank()) {
-                    runCatching { viResults.addAll(searchSubDl(effectiveTitle, "VI", effSeason, effEpisode)) }
-                }
-                if (prefs.openSubtitlesApiKey.isNotBlank()) {
-                    runCatching { viResults.addAll(searchOpenSubtitles(effectiveTitle, "vi", effSeason, effEpisode)) }
-                }
-            }
-
-            // 2) Separate English / fallback queries (never mixes into VI's page limit)
+            val wantVi = wantedLangs.contains("VI")
             val nonViLangs = wantedLangs.filter { it != "VI" }
-            if (nonViLangs.isNotEmpty()) {
-                val nonViStr = nonViLangs.joinToString(",")
-                if (prefs.subDlApiKey.isNotBlank()) {
-                    runCatching { otherResults.addAll(searchSubDl(effectiveTitle, nonViStr, effSeason, effEpisode)) }
+            val wantEn = nonViLangs.isNotEmpty()
+
+            val statuses = mutableListOf<String>()
+
+            // 1) Free unlimited no-key source (Stremio OpenSubtitles v3 via IMDb suggestion)
+            val freeRes = runCatching {
+                searchStremioFree(effectiveTitle, effSeason, effEpisode, wantVi, wantEn)
+            }.getOrElse { e ->
+                SourceFetchResult(status = "Free:lỗi ${e.javaClass.simpleName}")
+            }
+            statuses.add(freeRes.status)
+
+            // 2) SubDL API v1 (high daily quota, fixed UA + multi-result sd_id fallback + unpack=1)
+            val subDlRes = if (prefs.subDlApiKey.isNotBlank()) {
+                runCatching {
+                    searchSubDlFull(effectiveTitle, wantVi, nonViLangs, effSeason, effEpisode)
+                }.getOrElse { e ->
+                    SourceFetchResult(status = "SubDL:lỗi ${e.javaClass.simpleName}")
                 }
-                if (prefs.openSubtitlesApiKey.isNotBlank()) {
-                    runCatching { otherResults.addAll(searchOpenSubtitles(effectiveTitle, nonViStr.lowercase(Locale.US), effSeason, effEpisode)) }
+            } else {
+                SourceFetchResult(status = "SubDL:chưa có key")
+            }
+            statuses.add(subDlRes.status)
+
+            // 3) OpenSubtitles REST v1 (placed after unlimited sources to save 5/day free quota)
+            val osRes = if (prefs.openSubtitlesApiKey.isNotBlank()) {
+                runCatching {
+                    searchOpenSubtitlesFull(effectiveTitle, wantVi, nonViLangs, effSeason, effEpisode)
+                }.getOrElse { e ->
+                    SourceFetchResult(status = "OpenSub:lỗi ${e.javaClass.simpleName}")
                 }
+            } else {
+                SourceFetchResult(status = "OpenSub:chưa có key")
+            }
+            statuses.add(osRes.status)
+
+            val allVi = buildList {
+                addAll(freeRes.vi)
+                addAll(subDlRes.vi)
+                addAll(osRes.vi)
+            }
+            val allOther = buildList {
+                addAll(freeRes.other)
+                addAll(subDlRes.other)
+                addAll(osRes.other)
             }
 
-            val sortedVi = viResults.sortedBy { res ->
-                if (effEpisode != null && matchesEpisodeTag(res.title, effSeason, effEpisode)) 0 else 1
-            }
-            val sortedOther = otherResults.sortedBy { res ->
-                if (effEpisode != null && matchesEpisodeTag(res.title, effSeason, effEpisode)) 0 else 1
+            fun sourcePriority(source: String): Int = when (source) {
+                "Free-OSv3" -> 0
+                "SubDL" -> 1
+                else -> 2
             }
 
-            (sortedVi + sortedOther).distinctBy { "${it.source}|${it.id}|${it.downloadUrl}" }
+            val sortedVi = allVi.sortedWith(
+                compareBy<SubtitleResult> { res ->
+                    if (effEpisode != null && matchesEpisodeTag(res.title, effSeason, effEpisode)) 0 else 1
+                }.thenBy { sourcePriority(it.source) }
+            )
+            val sortedOther = allOther.sortedWith(
+                compareBy<SubtitleResult> { res ->
+                    if (effEpisode != null && matchesEpisodeTag(res.title, effSeason, effEpisode)) 0 else 1
+                }.thenBy { sourcePriority(it.source) }
+            )
+
+            val combined = (sortedVi + sortedOther).distinctBy { "${it.source}|${it.id}|${it.downloadUrl}" }
+            SearchOutcome(
+                results = combined,
+                sourceSummary = statuses.joinToString(" | ")
+            )
         }
 
     private fun matchesEpisodeTag(title: String, season: Int?, episode: Int): Boolean {
@@ -192,58 +263,412 @@ class SubtitleRepository(
         return lower.contains("e$ep2") || lower.contains("ep$episode") || lower.contains("ep $episode")
     }
 
-    private fun searchSubDl(
+    /**
+     * Zero-key unlimited subtitle source:
+     * 1) Resolves title -> IMDb tt-ID via public IMDb suggestion endpoint
+     * 2) Fetches direct UTF-8 .srt URLs from Stremio's public OpenSubtitles v3 catalog
+     */
+    private fun searchStremioFree(
         query: String,
-        languages: String,
+        season: Int?,
+        episode: Int?,
+        wantVi: Boolean,
+        wantEn: Boolean
+    ): SourceFetchResult {
+        val isSeriesQuery = season != null || episode != null
+        val candidates = if (Regex("""^tt\d{5,}$""", RegexOption.IGNORE_CASE).matches(query.trim())) {
+            listOf(ImdbCandidate(query.trim().lowercase(Locale.US), query.trim(), null, isSeriesQuery))
+        } else {
+            resolveImdbCandidates(query, preferSeries = isSeriesQuery)
+        }
+
+        if (candidates.isEmpty()) {
+            return SourceFetchResult(status = "Free:không khớp IMDb")
+        }
+
+        val viOut = mutableListOf<SubtitleResult>()
+        val enOut = mutableListOf<SubtitleResult>()
+        var lastHttpErr: String? = null
+
+        for (cand in candidates.take(2)) {
+            val useSeries = isSeriesQuery || (cand.isSeries && episode != null)
+            val endpoint = if (useSeries) {
+                val s = season ?: 1
+                val e = episode ?: 1
+                "https://opensubtitles-v3.strem.io/subtitles/series/${cand.id}:$s:$e.json"
+            } else {
+                "https://opensubtitles-v3.strem.io/subtitles/movie/${cand.id}.json"
+            }
+
+            val req = Request.Builder()
+                .url(endpoint)
+                .header("User-Agent", CHROME_UA)
+                .header("Accept", "application/json")
+                .build()
+
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    lastHttpErr = "HTTP ${resp.code}"
+                    return@use
+                }
+                val body = resp.body?.string().orEmpty()
+                val json = runCatching { JsonParser.parseString(body).asJsonObject }.getOrNull() ?: return@use
+                val arr = json.getAsJsonArray("subtitles") ?: return@use
+
+                val yearTag = cand.year?.let { " ($it)" }.orEmpty()
+                val seTag = if (useSeries) " S%02dE%02d".format(season ?: 1, episode ?: 1) else ""
+                var viIdx = 0
+                var enIdx = 0
+
+                for (el in arr) {
+                    val obj = runCatching { el.asJsonObject }.getOrNull() ?: continue
+                    val rawLang = obj.get("lang")?.takeIf { !it.isJsonNull }?.asString?.lowercase(Locale.US) ?: continue
+                    val dlUrl = obj.get("url")?.takeIf { !it.isJsonNull }?.asString ?: continue
+                    val subId = obj.get("id")?.takeIf { !it.isJsonNull }?.asString ?: "${cand.id}_${viIdx}_${enIdx}"
+
+                    if (wantVi && (rawLang == "vie" || rawLang == "vi" || rawLang == "vietnamese")) {
+                        if (viIdx < 15) {
+                            viIdx++
+                            viOut.add(
+                                SubtitleResult(
+                                    id = "osv3_vi_$subId",
+                                    title = "${cand.title}$yearTag$seTag • Vietsub #$viIdx",
+                                    language = "VI",
+                                    source = "Free-OSv3",
+                                    downloadUrl = dlUrl,
+                                    isZip = dlUrl.endsWith(".zip", ignoreCase = true)
+                                )
+                            )
+                        }
+                    } else if (wantEn && (rawLang == "eng" || rawLang == "en" || rawLang == "english")) {
+                        if (enIdx < 10) {
+                            enIdx++
+                            enOut.add(
+                                SubtitleResult(
+                                    id = "osv3_en_$subId",
+                                    title = "${cand.title}$yearTag$seTag • Engsub #$enIdx",
+                                    language = "EN",
+                                    source = "Free-OSv3",
+                                    downloadUrl = dlUrl,
+                                    isZip = dlUrl.endsWith(".zip", ignoreCase = true)
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+            // Stop after first IMDb candidate if we already found Vietnamese subtitles
+            if (viOut.isNotEmpty()) break
+        }
+
+        val status = if (viOut.isEmpty() && enOut.isEmpty() && lastHttpErr != null) {
+            "Free:$lastHttpErr"
+        } else {
+            "Free:${viOut.size}VI/${enOut.size}EN"
+        }
+        return SourceFetchResult(vi = viOut, other = enOut, status = status)
+    }
+
+    private fun resolveImdbCandidates(query: String, preferSeries: Boolean): List<ImdbCandidate> {
+        val cleaned = query.trim()
+            .replace(Regex("""[^\p{L}\p{N}\s'-]"""), " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+            .lowercase(Locale.US)
+        if (cleaned.isEmpty()) return emptyList()
+
+        val encoded = URLEncoder.encode(cleaned, "UTF-8").replace("+", "%20")
+        val url = "https://v3.sg.media-imdb.com/suggestion/x/$encoded.json"
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", CHROME_UA)
+            .header("Accept", "application/json")
+            .build()
+
+        return client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return emptyList()
+            val body = resp.body?.string().orEmpty()
+            val json = runCatching { JsonParser.parseString(body).asJsonObject }.getOrNull() ?: return emptyList()
+            val arr = json.getAsJsonArray("d") ?: return emptyList()
+
+            val list = mutableListOf<ImdbCandidate>()
+            for (el in arr) {
+                val obj = runCatching { el.asJsonObject }.getOrNull() ?: continue
+                val id = obj.get("id")?.takeIf { !it.isJsonNull }?.asString ?: continue
+                if (!id.startsWith("tt")) continue
+                val title = obj.get("l")?.takeIf { !it.isJsonNull }?.asString ?: continue
+                val qid = obj.get("qid")?.takeIf { !it.isJsonNull }?.asString?.lowercase(Locale.US).orEmpty()
+                val year = obj.get("y")?.takeIf { !it.isJsonNull }?.asInt
+                val isSeries = qid.contains("tv") || qid.contains("series")
+                list.add(ImdbCandidate(id = id, title = title, year = year, isSeries = isSeries))
+            }
+
+            list.sortedBy { cand ->
+                if (preferSeries) {
+                    if (cand.isSeries) 0 else 1
+                } else {
+                    if (!cand.isSeries) 0 else 1
+                }
+            }
+        }
+    }
+
+    private fun searchSubDlFull(
+        query: String,
+        wantVi: Boolean,
+        nonViLangs: List<String>,
         season: Int?,
         episode: Int?
-    ): List<SubtitleResult> {
-        val encQuery = URLEncoder.encode(query, "UTF-8")
-        val encLang = URLEncoder.encode(languages.uppercase(Locale.US), "UTF-8")
+    ): SourceFetchResult {
+        val viOut = mutableListOf<SubtitleResult>()
+        val otherOut = mutableListOf<SubtitleResult>()
+        var lastErr: String? = null
+        val isTv = season != null || episode != null
+        val typeParam = if (isTv) "tv" else null
+
+        if (wantVi) {
+            var page = fetchSubDlPage(
+                filmName = query,
+                sdId = null,
+                languages = "VI",
+                season = season,
+                episode = episode,
+                type = typeParam,
+                fallbackLang = "VI"
+            )
+            if (page.error != null) lastErr = page.error
+            viOut.addAll(page.items)
+
+            // SubDL only returns subtitles for results[0]! If results[0] had 0 VI subs,
+            // query sd_id of results[1..2] so the right movie/show is not missed.
+            if (viOut.isEmpty() && page.sdIds.size > 1) {
+                val candidates = page.sdIds.drop(1).sortedBy { (_, t) ->
+                    if (isTv && t.equals("tv", true)) 0
+                    else if (!isTv && t.equals("movie", true)) 0
+                    else 1
+                }
+                for ((altSdId, _) in candidates.take(2)) {
+                    val altPage = fetchSubDlPage(
+                        filmName = null,
+                        sdId = altSdId,
+                        languages = "VI",
+                        season = season,
+                        episode = episode,
+                        type = null,
+                        fallbackLang = "VI"
+                    )
+                    viOut.addAll(altPage.items)
+                    if (viOut.isNotEmpty()) break
+                }
+            }
+
+            // If type=tv gave 0 results, retry once without type filter
+            if (viOut.isEmpty() && typeParam != null && lastErr == null) {
+                page = fetchSubDlPage(
+                    filmName = query,
+                    sdId = null,
+                    languages = "VI",
+                    season = season,
+                    episode = episode,
+                    type = null,
+                    fallbackLang = "VI"
+                )
+                viOut.addAll(page.items)
+            }
+        }
+
+        if (nonViLangs.isNotEmpty()) {
+            val langStr = nonViLangs.joinToString(",")
+            val page = fetchSubDlPage(
+                filmName = query,
+                sdId = null,
+                languages = langStr,
+                season = season,
+                episode = episode,
+                type = typeParam,
+                fallbackLang = nonViLangs.first()
+            )
+            if (page.error != null && lastErr == null) lastErr = page.error
+            otherOut.addAll(page.items)
+        }
+
+        val status = if (viOut.isEmpty() && otherOut.isEmpty() && !lastErr.isNullOrBlank()) {
+            "SubDL:$lastErr"
+        } else {
+            "SubDL:${viOut.size}VI/${otherOut.size}EN"
+        }
+        return SourceFetchResult(vi = viOut, other = otherOut, status = status)
+    }
+
+    private fun fetchSubDlPage(
+        filmName: String?,
+        sdId: Long?,
+        languages: String,
+        season: Int?,
+        episode: Int?,
+        type: String?,
+        fallbackLang: String
+    ): SubDlPageResult {
         val urlBuilder = StringBuilder("https://api.subdl.com/api/v1/subtitles")
             .append("?api_key=").append(URLEncoder.encode(prefs.subDlApiKey, "UTF-8"))
-            .append("&film_name=").append(encQuery)
-            .append("&languages=").append(encLang)
-            .append("&subs_per_page=20")
+            .append("&languages=").append(URLEncoder.encode(languages.uppercase(Locale.US), "UTF-8"))
+            .append("&subs_per_page=30")
+            .append("&unpack=1")
+        if (!filmName.isNullOrBlank()) {
+            urlBuilder.append("&film_name=").append(URLEncoder.encode(filmName, "UTF-8"))
+        }
+        if (sdId != null) {
+            urlBuilder.append("&sd_id=").append(sdId)
+        }
+        if (!type.isNullOrBlank()) {
+            urlBuilder.append("&type=").append(type)
+        }
         if (season != null) urlBuilder.append("&season_number=").append(season)
         if (episode != null) urlBuilder.append("&episode_number=").append(episode)
 
         val req = Request.Builder()
             .url(urlBuilder.toString())
-            .header("User-Agent", "SubDubPlayer/1.0")
+            .header("User-Agent", CHROME_UA)
+            .header("Accept", "application/json")
             .build()
 
         client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return emptyList()
             val body = resp.body?.string().orEmpty()
-            val json = JsonParser.parseString(body).asJsonObject
-            if (json.has("status") && !json.get("status").asBoolean) return emptyList()
-            val arr = json.getAsJsonArray("subtitles") ?: return emptyList()
+            if (!resp.isSuccessful) {
+                return SubDlPageResult(emptyList(), emptyList(), error = "HTTP ${resp.code}")
+            }
+            val json = runCatching { JsonParser.parseString(body).asJsonObject }.getOrNull()
+                ?: return SubDlPageResult(emptyList(), emptyList(), error = "JSON lỗi")
+
+            if (json.has("status") && !json.get("status").asBoolean) {
+                val errMsg = json.get("error")?.takeIf { !it.isJsonNull }?.asString ?: "từ chối"
+                return SubDlPageResult(emptyList(), emptyList(), error = errMsg.take(28))
+            }
+
+            val sdIds = mutableListOf<Pair<Long, String>>()
+            json.getAsJsonArray("results")?.forEach { rEl ->
+                val rObj = runCatching { rEl.asJsonObject }.getOrNull() ?: return@forEach
+                val id = rObj.get("sd_id")?.takeIf { !it.isJsonNull }?.asLong ?: return@forEach
+                val t = rObj.get("type")?.takeIf { !it.isJsonNull }?.asString ?: ""
+                sdIds.add(id to t)
+            }
+
+            val arr = json.getAsJsonArray("subtitles")
+                ?: return SubDlPageResult(emptyList(), sdIds)
 
             val out = mutableListOf<SubtitleResult>()
             for (el in arr) {
-                val obj = el.asJsonObject
-                val releaseName = obj.get("release_name")?.takeIf { !it.isJsonNull }?.asString ?: "Subtitle"
-                val lang = obj.get("lang")?.takeIf { !it.isJsonNull }?.asString ?: "?"
-                val relUrl = obj.get("url")?.takeIf { !it.isJsonNull }?.asString ?: continue
-                val fullUrl = when {
-                    relUrl.startsWith("http://", true) || relUrl.startsWith("https://", true) -> relUrl
-                    relUrl.startsWith("/") -> "https://dl.subdl.com$relUrl"
-                    else -> "https://dl.subdl.com/$relUrl"
+                val obj = runCatching { el.asJsonObject }.getOrNull() ?: continue
+                val releaseName = obj.get("release_name")?.takeIf { !it.isJsonNull }?.asString
+                    ?: obj.get("name")?.takeIf { !it.isJsonNull }?.asString
+                    ?: "Subtitle"
+                val rawLang = obj.get("lang")?.takeIf { !it.isJsonNull }?.asString
+                    ?: obj.get("language")?.takeIf { !it.isJsonNull }?.asString
+                val normLang = normalizeLangCode(rawLang, fallbackLang)
+
+                // Prefer direct unpacked .srt/.vtt/.ass files when SubDL unpack=1 provides them
+                val unpackedArr = obj.getAsJsonArray("unpack_files")
+                var addedUnpacked = false
+                if (unpackedArr != null && unpackedArr.size() > 0) {
+                    val nId = obj.get("n_id")?.takeIf { !it.isJsonNull }?.asString
+                    for (uEl in unpackedArr) {
+                        val uObj = runCatching { uEl.asJsonObject }.getOrNull() ?: continue
+                        val fileName = uObj.get("name")?.takeIf { !it.isJsonNull }?.asString ?: releaseName
+                        val lowerName = fileName.lowercase(Locale.US)
+                        if (lowerName.endsWith(".txt") || lowerName.endsWith(".nfo")) continue
+
+                        val directUrl = uObj.get("url")?.takeIf { !it.isJsonNull }?.asString
+                            ?: run {
+                                val fileNId = uObj.get("n_id")?.takeIf { !it.isJsonNull }?.asString
+                                if (!nId.isNullOrBlank() && !fileNId.isNullOrBlank()) {
+                                    "/subtitle/$nId/$fileNId"
+                                } else null
+                            }
+                        if (directUrl.isNullOrBlank()) continue
+                        val fullUrl = resolveSubDlUrl(directUrl)
+                        out.add(
+                            SubtitleResult(
+                                id = "subdl_u_${out.size}_${fullUrl.hashCode()}",
+                                title = fileName,
+                                language = normLang,
+                                source = "SubDL",
+                                downloadUrl = fullUrl,
+                                isZip = fullUrl.endsWith(".zip", ignoreCase = true)
+                            )
+                        )
+                        addedUnpacked = true
+                        if (unpackedArr.size() > 3) break // avoid flooding list from season packs
+                    }
                 }
-                out.add(
-                    SubtitleResult(
-                        id = "subdl_${out.size}_${releaseName.hashCode()}",
-                        title = releaseName,
-                        language = lang.uppercase(Locale.US),
-                        source = "SubDL",
-                        downloadUrl = fullUrl,
-                        isZip = fullUrl.endsWith(".zip", ignoreCase = true)
+
+                if (!addedUnpacked) {
+                    val relUrl = obj.get("url")?.takeIf { !it.isJsonNull }?.asString ?: continue
+                    val fullUrl = resolveSubDlUrl(relUrl)
+                    out.add(
+                        SubtitleResult(
+                            id = "subdl_${out.size}_${releaseName.hashCode()}",
+                            title = releaseName,
+                            language = normLang,
+                            source = "SubDL",
+                            downloadUrl = fullUrl,
+                            isZip = fullUrl.endsWith(".zip", ignoreCase = true)
+                        )
                     )
-                )
+                }
             }
-            return out
+            return SubDlPageResult(out, sdIds)
         }
+    }
+
+    private fun resolveSubDlUrl(relUrl: String): String = when {
+        relUrl.startsWith("http://", true) || relUrl.startsWith("https://", true) -> relUrl
+        relUrl.startsWith("/") -> "https://dl.subdl.com$relUrl"
+        else -> "https://dl.subdl.com/$relUrl"
+    }
+
+    private fun normalizeLangCode(raw: String?, fallback: String): String {
+        val v = raw?.trim()?.lowercase(Locale.US).orEmpty()
+        return when {
+            v.isEmpty() -> fallback.uppercase(Locale.US)
+            v == "vi" || v == "vie" || v.startsWith("viet") -> "VI"
+            v == "en" || v == "eng" || v.startsWith("engl") -> "EN"
+            else -> v.uppercase(Locale.US)
+        }
+    }
+
+    private fun searchOpenSubtitlesFull(
+        query: String,
+        wantVi: Boolean,
+        nonViLangs: List<String>,
+        season: Int?,
+        episode: Int?
+    ): SourceFetchResult {
+        val viOut = mutableListOf<SubtitleResult>()
+        val otherOut = mutableListOf<SubtitleResult>()
+        var lastErr: String? = null
+
+        if (wantVi) {
+            val (items, err) = searchOpenSubtitles(query, "vi", season, episode)
+            viOut.addAll(items)
+            if (err != null) lastErr = err
+        }
+        if (nonViLangs.isNotEmpty()) {
+            val (items, err) = searchOpenSubtitles(
+                query,
+                nonViLangs.joinToString(",").lowercase(Locale.US),
+                season,
+                episode
+            )
+            otherOut.addAll(items)
+            if (err != null && lastErr == null) lastErr = err
+        }
+
+        val status = if (viOut.isEmpty() && otherOut.isEmpty() && !lastErr.isNullOrBlank()) {
+            "OpenSub:$lastErr"
+        } else {
+            "OpenSub:${viOut.size}VI/${otherOut.size}EN"
+        }
+        return SourceFetchResult(vi = viOut, other = otherOut, status = status)
     }
 
     private fun searchOpenSubtitles(
@@ -251,7 +676,7 @@ class SubtitleRepository(
         languages: String,
         season: Int?,
         episode: Int?
-    ): List<SubtitleResult> {
+    ): Pair<List<SubtitleResult>, String?> {
         val encQuery = URLEncoder.encode(query, "UTF-8")
         val osLangs = languages.lowercase(Locale.US)
             .split(",")
@@ -268,15 +693,16 @@ class SubtitleRepository(
         val req = Request.Builder()
             .url(urlBuilder.toString())
             .header("Api-Key", prefs.openSubtitlesApiKey)
-            .header("User-Agent", "SubDubPlayer v1.0.9")
+            .header("User-Agent", "SubDubPlayer v1.0.11")
             .header("Accept", "application/json")
             .build()
 
         client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return emptyList()
+            if (!resp.isSuccessful) return emptyList<SubtitleResult>() to "HTTP ${resp.code}"
             val body = resp.body?.string().orEmpty()
-            val json = JsonParser.parseString(body).asJsonObject
-            val arr = json.getAsJsonArray("data") ?: return emptyList()
+            val json = runCatching { JsonParser.parseString(body).asJsonObject }.getOrNull()
+                ?: return emptyList<SubtitleResult>() to "JSON lỗi"
+            val arr = json.getAsJsonArray("data") ?: return emptyList<SubtitleResult>() to null
 
             val out = mutableListOf<SubtitleResult>()
             for (el in arr) {
@@ -289,12 +715,15 @@ class SubtitleRepository(
                 val fileName = firstFile.get("file_name")?.takeIf { !it.isJsonNull }?.asString
                     ?: attrs.get("release")?.takeIf { !it.isJsonNull }?.asString
                     ?: "OpenSubtitles #$fileId"
-                val lang = attrs.get("language")?.takeIf { !it.isJsonNull }?.asString ?: "?"
+                val lang = normalizeLangCode(
+                    attrs.get("language")?.takeIf { !it.isJsonNull }?.asString,
+                    languages.substringBefore(",")
+                )
                 out.add(
                     SubtitleResult(
                         id = "os_$fileId",
                         title = fileName,
-                        language = lang.uppercase(Locale.US),
+                        language = lang,
                         source = "OpenSubtitles",
                         downloadUrl = "",
                         fileId = fileId,
@@ -302,7 +731,7 @@ class SubtitleRepository(
                     )
                 )
             }
-            return out
+            return out to null
         }
     }
 
@@ -319,7 +748,8 @@ class SubtitleRepository(
                         val fid = result.fileId ?: return@withContext DownloadOutcome(null, "Thiếu file_id OpenSubtitles")
                         downloadFromOpenSubtitles(fid)
                     }
-                    else -> downloadDirectOrZip(result.downloadUrl, referer = "https://subdl.com/")
+                    "SubDL" -> downloadDirectOrZip(result.downloadUrl, referer = "https://subdl.com/")
+                    else -> downloadDirectOrZip(result.downloadUrl, referer = null)
                 }
             }.getOrElse { e ->
                 DownloadOutcome(null, "${e.javaClass.simpleName}: ${e.message ?: "Lỗi mạng"}")
@@ -339,7 +769,7 @@ class SubtitleRepository(
         val req = Request.Builder()
             .url("https://api.opensubtitles.com/api/v1/download")
             .header("Api-Key", prefs.openSubtitlesApiKey)
-            .header("User-Agent", "SubDubPlayer v1.0.9")
+            .header("User-Agent", "SubDubPlayer v1.0.11")
             .header("Accept", "application/json")
             .header("Content-Type", "application/json")
             .post(jsonBody.toRequestBody("application/json; charset=utf-8".toMediaType()))
@@ -352,7 +782,7 @@ class SubtitleRepository(
                     JsonParser.parseString(body).asJsonObject.get("message")?.asString
                 }.getOrNull()
                 val hint = when (resp.code) {
-                    406 -> "OpenSubtitles hết lượt tải free hôm nay (406) -> thử nguồn SubDL"
+                    406 -> "OpenSubtitles hết lượt free hôm nay (406) -> hãy chọn dòng Free-OSv3 hoặc SubDL"
                     401, 403 -> "OpenSubtitles API key không hợp lệ (${resp.code})"
                     429 -> "OpenSubtitles bị giới hạn tốc độ (429), chờ vài giây"
                     else -> "OpenSubtitles HTTP ${resp.code}${if (!msg.isNullOrBlank()) ": $msg" else ""}"
@@ -374,10 +804,7 @@ class SubtitleRepository(
         if (url.isBlank()) return DownloadOutcome(null, "Link tải phụ đề rỗng")
         val reqBuilder = Request.Builder()
             .url(url)
-            .header(
-                "User-Agent",
-                "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
-            )
+            .header("User-Agent", CHROME_UA)
             .header("Accept", "*/*")
         if (!referer.isNullOrBlank()) {
             reqBuilder.header("Referer", referer)
@@ -469,5 +896,10 @@ class SubtitleRepository(
         } else {
             utf8
         }
+    }
+
+    companion object {
+        private const val CHROME_UA =
+            "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
     }
 }
