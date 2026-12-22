@@ -95,20 +95,26 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:text="Danh sách giọng tiếng Việt trên máy (Google TTS thường có 4–6 giọng Bắc/Nam):"
+            android:text="Chọn giọng cụ thể trên máy (bấm vào để chọn &amp; nghe thử từng giọng Bắc/Nam):"
             android:textColor="@color/text_secondary"
             android:textSize="12sp" />
 
-        <Spinner
-            android:id="@+id/spinnerSystemVoice"
+        <Button
+            android:id="@+id/btnPickSystemVoice"
             android:layout_width="match_parent"
             android:layout_height="44dp"
             android:layout_marginTop="4dp"
-            android:background="@drawable/input_bg"
+            android:background="@drawable/btn_focus_bg"
+            android:ellipsize="end"
             android:focusable="true"
-            android:paddingStart="10dp"
-            android:paddingEnd="10dp"
-            android:popupBackground="#0F172A" />
+            android:gravity="center_vertical|start"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:singleLine="true"
+            android:text="🎙 Đang quét giọng Tiếng Việt trên máy… ▾"
+            android:textAllCaps="false"
+            android:textColor="@color/text_primary"
+            android:textSize="13sp" />
 
         <LinearLayout
             android:layout_width="match_parent"

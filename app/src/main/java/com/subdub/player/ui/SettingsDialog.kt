@@ -9,13 +9,9 @@ import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
-import android.view.View
-import android.view.ViewGroup
 import android.view.WindowManager
-import android.widget.AdapterView
-import android.widget.ArrayAdapter
 import android.widget.SeekBar
-import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
 import com.subdub.player.data.LanConfigServer
 import com.subdub.player.data.PrefsManager
 import com.subdub.player.databinding.DialogSettingsBinding
@@ -25,6 +21,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 import java.util.UUID
@@ -45,7 +42,7 @@ class SettingsDialog(
 
     private data class SystemVoiceItem(val name: String, val label: String)
     private val systemVoices = mutableListOf<SystemVoiceItem>()
-    private var ignoreSpinnerSelection = true
+    private var selectedSystemVoiceName: String = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -73,19 +70,12 @@ class SettingsDialog(
             "Không mở được cổng Wi-Fi (hãy kiểm tra kết nối mạng)."
         }
 
-        populateSystemVoicesPlaceholder()
-        initSystemTtsVoiceDiscovery()
+        selectedSystemVoiceName = prefs.systemTtsVoice
         loadPrefsIntoUi()
+        initSystemTtsVoiceDiscovery()
 
-        binding.spinnerSystemVoice.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                if (ignoreSpinnerSelection) return
-                if (position in systemVoices.indices && systemVoices[position].name.isNotBlank()) {
-                    binding.rbSystemTts.isChecked = true
-                }
-            }
-
-            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        binding.btnPickSystemVoice.setOnClickListener {
+            openSystemVoicePickerDialog()
         }
 
         binding.btnOpenTtsSettings.setOnClickListener {
@@ -102,7 +92,8 @@ class SettingsDialog(
                     )
                 }
             }
-            binding.tvTestVoiceStatus.text = "Trong Cài đặt TTS: chọn Công cụ ưu tiên = Google Speech -> tải gói Tiếng Việt!"
+            binding.tvTestVoiceStatus.text =
+                "Trong Cài đặt TTS máy: chọn Google Speech -> bấm bánh răng -> Cài đặt dữ liệu giọng nói -> Tiếng Việt!"
         }
 
         binding.btnTestVoice.setOnClickListener {
@@ -110,7 +101,7 @@ class SettingsDialog(
             val checkedId = binding.rgVoice.checkedRadioButtonId
 
             if (checkedId == binding.rbSystemTts.id) {
-                testSystemTtsVoice(testText)
+                speakSystemTtsSample(selectedSystemVoiceName, testText)
                 return@setOnClickListener
             }
 
@@ -202,11 +193,7 @@ class SettingsDialog(
                 }
             }
 
-            val spIdx = binding.spinnerSystemVoice.selectedItemPosition
-            if (spIdx in systemVoices.indices) {
-                prefs.systemTtsVoice = systemVoices[spIdx].name
-            }
-
+            prefs.systemTtsVoice = selectedSystemVoiceName
             prefs.duckVolume = binding.seekDuck.progress / 100f
             prefs.baseSpeechRate = 0.75f + binding.seekRate.progress / 100f
             prefs.autoSearchSub = binding.cbAutoSearch.isChecked
@@ -220,94 +207,122 @@ class SettingsDialog(
         }
     }
 
-    private fun populateSystemVoicesPlaceholder() {
-        systemVoices.clear()
-        systemVoices.add(SystemVoiceItem("", "Đang kết nối Google Speech / TTS máy..."))
-        bindSystemVoiceSpinner()
-    }
-
     private fun initSystemTtsVoiceDiscovery() {
         previewSystemTts = SystemTtsHelper.create(context) { tts, engineLabel, success ->
             previewSystemTts = tts
             previewEngineLabel = engineLabel
             previewSystemTtsReady = success
 
-            val viVoices = if (success) SystemTtsHelper.listVietnameseVoices(tts) else emptyList()
-
             binding.root.post {
                 if (!isShowing) return@post
-                systemVoices.clear()
-                if (!success) {
-                    systemVoices.add(SystemVoiceItem("", "Không kết nối được TTS máy -> bấm [⚙ Cài đặt TTS máy]"))
-                    binding.tvTestVoiceStatus.text = "Chưa bật được TTS máy — bấm [⚙ Cài đặt TTS máy] chọn Google Speech."
-                } else if (viVoices.isEmpty()) {
-                    systemVoices.add(SystemVoiceItem("", "$engineLabel: Chưa có gói Tiếng Việt (dùng mặc định)"))
-                    binding.tvTestVoiceStatus.text = "$engineLabel đã kết nối nhưng chưa thấy gói Tiếng Việt — bấm [⚙ Cài đặt TTS máy] để tải."
-                } else {
-                    systemVoices.add(SystemVoiceItem("", "$engineLabel: Mặc định Tiếng Việt"))
-                    viVoices.forEachIndexed { index, v ->
-                        val shortCode = v.name
-                            .removePrefix("vi-vn-x-")
-                            .removePrefix("vi-VN-")
-                        val mode = if (v.isNetworkConnectionRequired) "Online" else "Offline"
-                        systemVoices.add(
-                            SystemVoiceItem(
-                                name = v.name,
-                                label = "$engineLabel #${index + 1} ($shortCode • $mode)"
-                            )
-                        )
+                refreshSystemVoiceList(announceStatus = true)
+                // Some Google Speech builds finish populating voices ~500ms after setLanguage
+                if (success && systemVoices.size <= 1) {
+                    dialogScope.launch {
+                        delay(650L)
+                        if (isShowing) refreshSystemVoiceList(announceStatus = true)
                     }
-                    binding.tvTestVoiceStatus.text = "$engineLabel: tìm thấy ${viVoices.size} giọng Tiếng Việt (chọn ở ô trên rồi bấm Thử giọng)!"
                 }
-                bindSystemVoiceSpinner()
             }
         }
     }
 
-    private fun bindSystemVoiceSpinner() {
-        ignoreSpinnerSelection = true
-        val labels = systemVoices.map { it.label }
-        val adapter = object : ArrayAdapter<String>(
-            context,
-            android.R.layout.simple_spinner_item,
-            labels
-        ) {
-            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-                val tv = super.getView(position, convertView, parent) as TextView
-                tv.setTextColor(Color.WHITE)
-                tv.textSize = 13f
-                return tv
-            }
-
-            override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View {
-                val tv = super.getDropDownView(position, convertView, parent) as TextView
-                tv.setBackgroundColor(Color.parseColor("#0F172A"))
-                tv.setTextColor(Color.WHITE)
-                tv.textSize = 13f
-                tv.setPadding(24, 20, 24, 20)
-                return tv
-            }
-        }
-        binding.spinnerSystemVoice.adapter = adapter
-        val savedIdx = systemVoices.indexOfFirst { it.name == prefs.systemTtsVoice }
-        if (savedIdx >= 0) {
-            binding.spinnerSystemVoice.setSelection(savedIdx, false)
-        }
-        binding.spinnerSystemVoice.post { ignoreSpinnerSelection = false }
-    }
-
-    private fun testSystemTtsVoice(testText: String) {
+    private fun refreshSystemVoiceList(announceStatus: Boolean) {
         val tts = previewSystemTts
-        if (tts == null || !previewSystemTtsReady) {
-            binding.tvTestVoiceStatus.text = "TTS máy chưa kết nối được — hãy bấm [⚙ Cài đặt TTS máy] chọn Google Speech."
+        val viVoices = if (tts != null && previewSystemTtsReady) {
+            SystemTtsHelper.listVietnameseVoices(tts)
+        } else {
+            emptyList()
+        }
+
+        systemVoices.clear()
+        systemVoices.add(SystemVoiceItem("", "$previewEngineLabel: Mặc định Tiếng Việt"))
+        viVoices.forEachIndexed { index, v ->
+            val shortCode = v.name
+                .removePrefix("vi-vn-x-")
+                .removePrefix("vi-VN-")
+            val mode = if (v.isNetworkConnectionRequired) "Online" else "Offline"
+            systemVoices.add(
+                SystemVoiceItem(
+                    name = v.name,
+                    label = "Giọng #${index + 1} ($shortCode • $mode)"
+                )
+            )
+        }
+
+        updateSystemVoiceButtonLabel(viVoices.size)
+        if (announceStatus) {
+            binding.tvTestVoiceStatus.text = when {
+                !previewSystemTtsReady ->
+                    "Chưa kết nối được TTS máy -> bấm [⚙ Cài đặt TTS máy] chọn Google Speech."
+                viVoices.isEmpty() ->
+                    "$previewEngineLabel chưa có danh sách giọng Việt phụ -> bấm [⚙ Cài đặt TTS máy] tải gói Tiếng Việt."
+                else ->
+                    "$previewEngineLabel: có ${viVoices.size} giọng Tiếng Việt! Bấm nút chọn giọng ở trên để nghe thử từng giọng."
+            }
+        }
+    }
+
+    private fun updateSystemVoiceButtonLabel(voiceCount: Int) {
+        val currentLabel = systemVoices.firstOrNull { it.name == selectedSystemVoiceName }?.label
+            ?: if (selectedSystemVoiceName.isNotBlank()) selectedSystemVoiceName else "$previewEngineLabel: Mặc định Tiếng Việt"
+        val countHint = if (voiceCount > 0) " [$voiceCount giọng]" else ""
+        binding.btnPickSystemVoice.text = "🎙 $currentLabel$countHint  ▾"
+    }
+
+    private fun openSystemVoicePickerDialog() {
+        refreshSystemVoiceList(announceStatus = false)
+        if (!previewSystemTtsReady) {
+            binding.tvTestVoiceStatus.text = "TTS máy chưa sẵn sàng — hãy bấm [⚙ Cài đặt TTS máy] trước."
             return
         }
-        val idx = binding.spinnerSystemVoice.selectedItemPosition
-        val chosen = systemVoices.getOrNull(idx)
-        if (chosen != null && chosen.name.isNotBlank()) {
-            val matched = runCatching { tts.voices?.firstOrNull { it.name == chosen.name } }.getOrNull()
+        if (systemVoices.size <= 1) {
+            binding.tvTestVoiceStatus.text =
+                "$previewEngineLabel chỉ có 1 giọng mặc định. Vào [⚙ Cài đặt TTS máy] -> Cài đặt dữ liệu giọng nói -> Tiếng Việt để tải thêm giọng Bắc/Nam!"
+            return
+        }
+
+        val labels = systemVoices.map { it.label }.toTypedArray()
+        var checkedIdx = systemVoices.indexOfFirst { it.name == selectedSystemVoiceName }.coerceAtLeast(0)
+
+        AlertDialog.Builder(context)
+            .setTitle("Chọn giọng $previewEngineLabel (bấm để nghe thử)")
+            .setSingleChoiceItems(labels, checkedIdx) { _, which ->
+                checkedIdx = which
+                val item = systemVoices[which]
+                selectedSystemVoiceName = item.name
+                binding.rbSystemTts.isChecked = true
+                updateSystemVoiceButtonLabel(systemVoices.size - 1)
+                speakSystemTtsSample(
+                    item.name,
+                    "Xin chào, đây là giọng tiếng Việt số ${if (which == 0) "mặc định" else which}."
+                )
+            }
+            .setPositiveButton("Chọn giọng này") { dialog, _ ->
+                val item = systemVoices.getOrNull(checkedIdx)
+                if (item != null) {
+                    selectedSystemVoiceName = item.name
+                    binding.rbSystemTts.isChecked = true
+                    updateSystemVoiceButtonLabel(systemVoices.size - 1)
+                }
+                dialog.dismiss()
+            }
+            .setNegativeButton("Đóng", null)
+            .show()
+    }
+
+    private fun speakSystemTtsSample(voiceName: String, testText: String) {
+        val tts = previewSystemTts
+        if (tts == null || !previewSystemTtsReady) {
+            binding.tvTestVoiceStatus.text = "TTS máy chưa kết nối được — hãy bấm [⚙ Cài đặt TTS máy]."
+            return
+        }
+        if (voiceName.isNotBlank()) {
+            val matched = runCatching { tts.voices?.firstOrNull { it.name == voiceName } }.getOrNull()
             if (matched != null) {
                 tts.voice = matched
+            } else {
+                tts.setLanguage(Locale("vi", "VN"))
             }
         } else {
             tts.setLanguage(Locale("vi", "VN"))
@@ -315,27 +330,23 @@ class SettingsDialog(
         val rate = 0.75f + binding.seekRate.progress / 100f
         tts.setSpeechRate(rate.coerceIn(0.75f, 1.6f))
         val rc = tts.speak(testText, TextToSpeech.QUEUE_FLUSH, null, UUID.randomUUID().toString())
+        val label = systemVoices.firstOrNull { it.name == voiceName }?.label ?: previewEngineLabel
         binding.tvTestVoiceStatus.text = if (rc == TextToSpeech.SUCCESS) {
-            "Đang đọc thử: ${chosen?.label ?: previewEngineLabel}"
+            "Đang đọc thử: $label"
         } else {
-            "Lỗi gọi $previewEngineLabel (code $rc) — hãy kiểm tra [⚙ Cài đặt TTS máy]"
+            "Lỗi gọi $previewEngineLabel (code $rc) — kiểm tra [⚙ Cài đặt TTS máy]"
         }
     }
 
     private fun loadPrefsIntoUi() {
+        selectedSystemVoiceName = prefs.systemTtsVoice
         when {
             prefs.ttsEngine == "system" -> binding.rbSystemTts.isChecked = true
             prefs.ttsEngine == "google" -> binding.rbGoogleBac.isChecked = true
             prefs.edgeVoice == PrefsManager.VOICE_NAM_MINH -> binding.rbNamMinh.isChecked = true
             else -> binding.rbHoaiMy.isChecked = true
         }
-
-        val savedIdx = systemVoices.indexOfFirst { it.name == prefs.systemTtsVoice }
-        if (savedIdx >= 0) {
-            ignoreSpinnerSelection = true
-            binding.spinnerSystemVoice.setSelection(savedIdx, false)
-            binding.spinnerSystemVoice.post { ignoreSpinnerSelection = false }
-        }
+        updateSystemVoiceButtonLabel((systemVoices.size - 1).coerceAtLeast(0))
 
         val duckPct = (prefs.duckVolume * 100).toInt().coerceIn(0, 100)
         binding.seekDuck.progress = duckPct

@@ -57,11 +57,14 @@ object SystemTtsHelper {
     }
 
     fun listVietnameseVoices(tts: TextToSpeech): List<Voice> {
+        runCatching { tts.setLanguage(java.util.Locale("vi", "VN")) }
         return runCatching {
             tts.voices
                 ?.filter { v ->
                     val lang = v.locale?.language.orEmpty()
-                    lang.equals("vi", ignoreCase = true) || v.name.startsWith("vi", ignoreCase = true)
+                    lang.equals("vi", ignoreCase = true) ||
+                        lang.equals("vie", ignoreCase = true) ||
+                        v.name.startsWith("vi", ignoreCase = true)
                 }
                 ?.sortedWith(
                     compareBy<Voice> { it.isNetworkConnectionRequired }

@@ -135,12 +135,27 @@ class MainActivity : AppCompatActivity() {
             val timeStr = dateFmt.format(Date(item.timestampMs))
             rowBinding.tvHistoryMeta.text = "$kindTag • $timeStr$progressTag"
 
+            if (item.subtitleLabel.isNotBlank()) {
+                rowBinding.tvHistorySub.text = "💬 Sub lần trước: ${item.subtitleLabel}"
+                rowBinding.tvHistorySub.visibility = View.VISIBLE
+            } else if (item.subtitleQuery.isNotBlank()) {
+                val se = buildString {
+                    if (item.subtitleSeason.isNotBlank()) append(" S${item.subtitleSeason}")
+                    if (item.subtitleEpisode.isNotBlank()) append(" E${item.subtitleEpisode}")
+                }
+                rowBinding.tvHistorySub.text = "🔍 Từ khóa sub: ${item.subtitleQuery}$se"
+                rowBinding.tvHistorySub.visibility = View.VISIBLE
+            } else {
+                rowBinding.tvHistorySub.visibility = View.GONE
+            }
+
             rowBinding.layoutHistoryPlay.setOnClickListener {
                 launchPlayer(
                     uri = Uri.parse(item.url),
                     title = item.title,
                     headers = item.headers,
-                    startPositionMs = item.positionMs
+                    startPositionMs = item.positionMs,
+                    historyItem = item
                 )
             }
 
@@ -184,7 +199,8 @@ class MainActivity : AppCompatActivity() {
         uri: Uri,
         title: String,
         headers: Map<String, String> = emptyMap(),
-        startPositionMs: Long = 0L
+        startPositionMs: Long = 0L,
+        historyItem: WatchHistoryItem? = null
     ) {
         val intent = Intent(this, PlayerActivity::class.java).apply {
             action = Intent.ACTION_VIEW
@@ -195,6 +211,26 @@ class MainActivity : AppCompatActivity() {
             }
             if (startPositionMs > 3000L) {
                 putExtra("start_position_ms", startPositionMs)
+            }
+            if (historyItem != null) {
+                if (historyItem.subtitleCacheFile.isNotBlank()) {
+                    putExtra("saved_sub_file", historyItem.subtitleCacheFile)
+                }
+                if (historyItem.subtitleLabel.isNotBlank()) {
+                    putExtra("saved_sub_label", historyItem.subtitleLabel)
+                }
+                if (historyItem.subtitleQuery.isNotBlank()) {
+                    putExtra("saved_sub_query", historyItem.subtitleQuery)
+                }
+                if (historyItem.subtitleSeason.isNotBlank()) {
+                    putExtra("saved_sub_season", historyItem.subtitleSeason)
+                }
+                if (historyItem.subtitleEpisode.isNotBlank()) {
+                    putExtra("saved_sub_episode", historyItem.subtitleEpisode)
+                }
+                if (historyItem.subtitleOffsetMs != 0L) {
+                    putExtra("saved_sub_offset_ms", historyItem.subtitleOffsetMs)
+                }
             }
             if (headers.isNotEmpty()) {
                 val arr = ArrayList<String>(headers.size * 2)

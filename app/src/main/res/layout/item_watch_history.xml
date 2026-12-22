@@ -35,6 +35,17 @@
             android:singleLine="true"
             android:textColor="@color/accent"
             android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/tvHistorySub"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:ellipsize="end"
+            android:singleLine="true"
+            android:textColor="@color/accent_warm"
+            android:textSize="12sp"
+            android:visibility="gone" />
     </LinearLayout>
 
     <Button

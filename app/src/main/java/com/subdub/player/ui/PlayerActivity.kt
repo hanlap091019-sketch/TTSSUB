@@ -193,11 +193,64 @@ class PlayerActivity : AppCompatActivity() {
 
         // 1) Check if caller (Stremio / Nuvio / MX) passed subtitle URI(s)
         val passedSubUri = extractSubtitleUri(intent)
+        val existingHistory = currentUri?.toString()?.let { urlStr ->
+            prefs.getWatchHistory().firstOrNull { it.url == urlStr }
+        }
+
+        val savedQuery = intent.getStringExtra("saved_sub_query")?.takeIf { it.isNotBlank() }
+            ?: existingHistory?.subtitleQuery.orEmpty()
+        val savedSeason = intent.getStringExtra("saved_sub_season")?.takeIf { it.isNotBlank() }
+            ?: existingHistory?.subtitleSeason.orEmpty()
+        val savedEpisode = intent.getStringExtra("saved_sub_episode")?.takeIf { it.isNotBlank() }
+            ?: existingHistory?.subtitleEpisode.orEmpty()
+        if (savedQuery.isNotBlank()) {
+            subtitleSearchState.query = savedQuery
+            subtitleSearchState.seasonText = savedSeason
+            subtitleSearchState.episodeText = savedEpisode
+        }
+
+        val savedSubFile = intent.getStringExtra("saved_sub_file")?.takeIf { it.isNotBlank() }
+            ?: existingHistory?.subtitleCacheFile.orEmpty()
+        val savedSubLabel = intent.getStringExtra("saved_sub_label")?.takeIf { it.isNotBlank() }
+            ?: existingHistory?.subtitleLabel.orEmpty()
+        val savedOffset = if (intent.hasExtra("saved_sub_offset_ms")) {
+            intent.getLongExtra("saved_sub_offset_ms", 0L)
+        } else {
+            existingHistory?.subtitleOffsetMs ?: 0L
+        }
+
+        var restoredSavedSub = false
+        if (passedSubUri == null && savedSubFile.isNotBlank()) {
+            val f = java.io.File(savedSubFile)
+            if (f.exists() && f.length() > 16L) {
+                val cachedText = runCatching { f.readText(Charsets.UTF_8) }.getOrNull()
+                if (!cachedText.isNullOrBlank()) {
+                    subtitleOffsetMs = savedOffset
+                    updateOffsetLabel()
+                    applyParsedSubtitles(
+                        rawText = cachedText,
+                        label = savedSubLabel.ifBlank { "Sub lần trước" },
+                        persistToHistory = false
+                    )
+                    restoredSavedSub = subtitleCues.isNotEmpty()
+                }
+            }
+        }
+
         if (passedSubUri != null) {
             loadSubtitleFromUri(passedSubUri)
-        } else if (prefs.autoSearchSub) {
+        } else if (!restoredSavedSub && prefs.autoSearchSub) {
             if (parsedQuery.isReliable) {
                 autoSearchAndLoadSubtitle(parsedQuery)
+            } else if (savedQuery.isNotBlank()) {
+                autoSearchAndLoadSubtitle(
+                    ParsedMediaQuery(
+                        title = savedQuery,
+                        season = savedSeason.toIntOrNull(),
+                        episode = savedEpisode.toIntOrNull(),
+                        isReliable = true
+                    )
+                )
             } else {
                 showBadge("Tên file không rõ tên phim -> bấm [Tìm Sub]")
             }
@@ -1039,7 +1092,11 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
-    private fun applyParsedSubtitles(rawText: String, label: String) {
+    private fun applyParsedSubtitles(
+        rawText: String,
+        label: String,
+        persistToHistory: Boolean = true
+    ) {
         val parsed = SrtParser.parse(rawText)
         if (parsed.isEmpty()) {
             showBadge("File phụ đề rỗng hoặc sai định dạng!")
@@ -1048,6 +1105,29 @@ class PlayerActivity : AppCompatActivity() {
         subtitleCues = parsed
         lastDisplayedCueIndex = -1
         ttsEngine.reloadVoice()
+
+        if (persistToHistory) {
+            val urlStr = currentUri?.toString().orEmpty()
+            if (urlStr.isNotBlank()) {
+                val cachePath = runCatching {
+                    val dir = java.io.File(filesDir, "sub_history").apply { mkdirs() }
+                    val fileName = "${urlStr.hashCode().toUInt().toString(16)}.srt"
+                    val out = java.io.File(dir, fileName)
+                    out.writeText(rawText, Charsets.UTF_8)
+                    out.absolutePath
+                }.getOrDefault("")
+                prefs.updateHistorySubtitle(
+                    url = urlStr,
+                    subtitleLabel = label,
+                    subtitleCacheFile = cachePath,
+                    subtitleQuery = subtitleSearchState.query,
+                    subtitleSeason = subtitleSearchState.seasonText,
+                    subtitleEpisode = subtitleSearchState.episodeText,
+                    subtitleOffsetMs = subtitleOffsetMs
+                )
+            }
+        }
+
         val aiNote = if (prefs.aiDubEnabled) "" else " • AI Đọc đang TẮT"
         showBadge("Đã nạp ${parsed.size} câu sub ($label)$aiNote")
         updatePlaybackAndSubSync()
@@ -1273,8 +1353,8 @@ class PlayerActivity : AppCompatActivity() {
         val exo = player ?: return
         val pos = exo.currentPosition
         val dur = exo.duration.coerceAtLeast(0L)
-        if (pos > 3000L) {
-            prefs.updateHistoryProgress(url, pos, dur)
+        if (pos > 3000L || subtitleOffsetMs != 0L) {
+            prefs.updateHistoryProgress(url, pos, dur, subtitleOffsetMs = subtitleOffsetMs)
         }
     }
 

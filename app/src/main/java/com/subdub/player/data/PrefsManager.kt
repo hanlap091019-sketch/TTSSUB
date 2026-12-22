@@ -13,7 +13,13 @@ data class WatchHistoryItem(
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val isLocalFile: Boolean = false,
-    val headers: Map<String, String> = emptyMap()
+    val headers: Map<String, String> = emptyMap(),
+    val subtitleLabel: String = "",
+    val subtitleCacheFile: String = "",
+    val subtitleQuery: String = "",
+    val subtitleSeason: String = "",
+    val subtitleEpisode: String = "",
+    val subtitleOffsetMs: Long = 0L
 )
 
 class PrefsManager(context: Context) {
@@ -91,33 +97,77 @@ class PrefsManager(context: Context) {
             title = item.title.ifBlank { existing?.title ?: item.url },
             positionMs = if (item.positionMs > 0L) item.positionMs else (existing?.positionMs ?: 0L),
             durationMs = if (item.durationMs > 0L) item.durationMs else (existing?.durationMs ?: 0L),
-            headers = if (item.headers.isNotEmpty()) item.headers else (existing?.headers ?: emptyMap())
+            headers = if (item.headers.isNotEmpty()) item.headers else (existing?.headers ?: emptyMap()),
+            subtitleLabel = item.subtitleLabel.ifBlank { existing?.subtitleLabel.orEmpty() },
+            subtitleCacheFile = item.subtitleCacheFile.ifBlank { existing?.subtitleCacheFile.orEmpty() },
+            subtitleQuery = item.subtitleQuery.ifBlank { existing?.subtitleQuery.orEmpty() },
+            subtitleSeason = item.subtitleSeason.ifBlank { existing?.subtitleSeason.orEmpty() },
+            subtitleEpisode = item.subtitleEpisode.ifBlank { existing?.subtitleEpisode.orEmpty() },
+            subtitleOffsetMs = if (item.subtitleOffsetMs != 0L) item.subtitleOffsetMs else (existing?.subtitleOffsetMs ?: 0L)
         )
         current.add(0, merged)
         val trimmed = current.take(30)
         prefs.edit().putString("watch_history_json", gson.toJson(trimmed)).apply()
     }
 
-    fun updateHistoryProgress(url: String, positionMs: Long, durationMs: Long) {
-        if (url.isBlank() || positionMs <= 0L) return
+    fun updateHistoryProgress(url: String, positionMs: Long, durationMs: Long, subtitleOffsetMs: Long? = null) {
+        if (url.isBlank()) return
         val current = getWatchHistory().toMutableList()
         val idx = current.indexOfFirst { it.url == url }
         if (idx < 0) return
         val old = current[idx]
         current[idx] = old.copy(
-            positionMs = positionMs,
+            positionMs = if (positionMs > 0L) positionMs else old.positionMs,
             durationMs = if (durationMs > 0L) durationMs else old.durationMs,
+            subtitleOffsetMs = subtitleOffsetMs ?: old.subtitleOffsetMs,
+            timestampMs = System.currentTimeMillis()
+        )
+        prefs.edit().putString("watch_history_json", gson.toJson(current)).apply()
+    }
+
+    fun updateHistorySubtitle(
+        url: String,
+        subtitleLabel: String,
+        subtitleCacheFile: String,
+        subtitleQuery: String,
+        subtitleSeason: String,
+        subtitleEpisode: String,
+        subtitleOffsetMs: Long
+    ) {
+        if (url.isBlank()) return
+        val current = getWatchHistory().toMutableList()
+        val idx = current.indexOfFirst { it.url == url }
+        if (idx < 0) return
+        val old = current[idx]
+        current[idx] = old.copy(
+            subtitleLabel = subtitleLabel,
+            subtitleCacheFile = subtitleCacheFile.ifBlank { old.subtitleCacheFile },
+            subtitleQuery = subtitleQuery.ifBlank { old.subtitleQuery },
+            subtitleSeason = subtitleSeason.ifBlank { old.subtitleSeason },
+            subtitleEpisode = subtitleEpisode.ifBlank { old.subtitleEpisode },
+            subtitleOffsetMs = subtitleOffsetMs,
             timestampMs = System.currentTimeMillis()
         )
         prefs.edit().putString("watch_history_json", gson.toJson(current)).apply()
     }
 
     fun removeWatchHistory(url: String) {
-        val updated = getWatchHistory().filterNot { it.url == url }
+        val current = getWatchHistory()
+        current.filter { it.url == url }.forEach { item ->
+            if (item.subtitleCacheFile.isNotBlank()) {
+                runCatching { java.io.File(item.subtitleCacheFile).delete() }
+            }
+        }
+        val updated = current.filterNot { it.url == url }
         prefs.edit().putString("watch_history_json", gson.toJson(updated)).apply()
     }
 
     fun clearWatchHistory() {
+        getWatchHistory().forEach { item ->
+            if (item.subtitleCacheFile.isNotBlank()) {
+                runCatching { java.io.File(item.subtitleCacheFile).delete() }
+            }
+        }
         prefs.edit().remove("watch_history_json").apply()
     }
 
