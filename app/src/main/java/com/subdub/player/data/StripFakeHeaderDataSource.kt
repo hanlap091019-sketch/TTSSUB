@@ -31,9 +31,11 @@ class StripFakeHeaderDataSource(
         clearBuffer()
         val upstreamLength = upstream.open(dataSpec)
 
-        // Only inspect from byte 0 of HTTP/HTTPS streams
+        // Only inspect from byte 0 of HTTP/HTTPS streams, skipping tiny files like 16-byte AES-128 keys
         val scheme = dataSpec.uri.scheme?.lowercase()
-        if (dataSpec.position != 0L || (scheme != "http" && scheme != "https")) {
+        if (dataSpec.position != 0L || (scheme != "http" && scheme != "https") ||
+            (upstreamLength in 1L..512L)
+        ) {
             return upstreamLength
         }
 

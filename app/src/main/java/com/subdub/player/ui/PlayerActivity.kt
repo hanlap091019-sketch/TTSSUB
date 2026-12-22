@@ -5,13 +5,16 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Parcelable
+import android.view.GestureDetector
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -29,6 +32,7 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory
@@ -145,6 +149,7 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         hasRetriedAsHls = false
+        hasRetriedHeaderMode = false
         mirrorList = emptyList()
         currentMirrorIndex = 0
         autoFailedMirrorsCount = 0
@@ -250,6 +255,7 @@ class PlayerActivity : AppCompatActivity() {
         if (index !in mirrorList.indices) return
         currentMirrorIndex = index
         hasRetriedAsHls = false
+        hasRetriedHeaderMode = false
         val entry = mirrorList[index]
         val mirrorUri = Uri.parse(entry.url)
         currentUri = mirrorUri
@@ -292,11 +298,14 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    private var hasRetriedHeaderMode = false
+
     private fun initPlayer(
         uri: Uri,
         headers: Map<String, String>,
         forcedMimeType: String? = null,
-        forceProgressive: Boolean = false
+        forceProgressive: Boolean = false,
+        useHostReferer: Boolean = false
     ) {
         releasePlayer()
 
@@ -316,8 +325,8 @@ class PlayerActivity : AppCompatActivity() {
         if (finalHeaders.keys.none { it.equals("Accept", ignoreCase = true) }) {
             finalHeaders["Accept"] = "*/*"
         }
-        // Some CloudStream hosts require Origin/Referer matching the stream host if caller omitted them
-        if (uri.scheme == "http" || uri.scheme == "https") {
+        // Only add same-host Referer/Origin on explicit retry so cross-domain CDNs (e.g. AES keys on another domain) don't 403/404!
+        if (useHostReferer && (uri.scheme == "http" || uri.scheme == "https")) {
             val hostBase = "${uri.scheme}://${uri.host}"
             if (finalHeaders.keys.none { it.equals("Referer", ignoreCase = true) }) {
                 finalHeaders["Referer"] = "$hostBase/"
@@ -432,6 +441,25 @@ class PlayerActivity : AppCompatActivity() {
                             return
                         }
 
+                        // If HTTP 403/404 occurred, retry once flipping host Referer mode
+                        if (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS && !hasRetriedHeaderMode) {
+                            val httpCode = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+                            if (httpCode == 403 || httpCode == 404) {
+                                hasRetriedHeaderMode = true
+                                val nextUseHostRef = !useHostReferer
+                                val nextHeaders = if (nextUseHostRef) currentHeaders else emptyMap()
+                                showBadge("Thử lại chế độ header khác (HTTP $httpCode)...")
+                                initPlayer(
+                                    uri = uri,
+                                    headers = nextHeaders,
+                                    forcedMimeType = forcedMimeType,
+                                    forceProgressive = forceProgressive,
+                                    useHostReferer = nextUseHostRef
+                                )
+                                return
+                            }
+                        }
+
                         // Auto-failover to next CloudStream mirror if available
                         if (mirrorList.size > 1 && autoFailedMirrorsCount < mirrorList.size - 1) {
                             autoFailedMirrorsCount++
@@ -459,13 +487,19 @@ class PlayerActivity : AppCompatActivity() {
         val codeName = error.errorCodeName
         val causeName = error.cause?.javaClass?.simpleName.orEmpty()
         val causeMsg = error.cause?.message.orEmpty()
+        val failedSubUrl = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.dataSpec?.uri?.toString()
+        val targetProbeUrl = failedSubUrl ?: uri.toString()
+
         var latestLogText = buildString {
             append("Mã lỗi: $codeName (${error.errorCode})\n")
             if (causeName.isNotBlank() || causeMsg.isNotBlank()) {
                 append("Chi tiết: $causeName: $causeMsg\n")
             }
             append("URL: ${uri.toString().take(180)}\n")
-            if (uri.scheme == "http" || uri.scheme == "https") {
+            if (!failedSubUrl.isNullOrBlank() && failedSubUrl != uri.toString()) {
+                append("Link con lỗi: ${failedSubUrl.take(180)}\n")
+            }
+            if (targetProbeUrl.startsWith("http")) {
                 append("Đang kiểm tra phản hồi server...")
             }
         }
@@ -493,15 +527,19 @@ class PlayerActivity : AppCompatActivity() {
         val dialog = builder.create()
         dialog.show()
 
-        if (uri.scheme == "http" || uri.scheme == "https") {
+        if (targetProbeUrl.startsWith("http")) {
             lifecycleScope.launch {
-                val probe = probeStreamUrl(uri.toString(), headers, userAgent)
+                val probe = probeStreamUrl(targetProbeUrl, headers, userAgent)
                 latestLogText = buildString {
                     append("Mã lỗi: $codeName (${error.errorCode})\n")
                     if (causeName.isNotBlank() || causeMsg.isNotBlank()) {
                         append("Chi tiết: $causeName: $causeMsg\n")
                     }
-                    append("URL: ${uri.toString().take(180)}\n\n")
+                    append("URL: ${uri.toString().take(180)}\n")
+                    if (!failedSubUrl.isNullOrBlank() && failedSubUrl != uri.toString()) {
+                        append("Link con lỗi: ${failedSubUrl.take(180)}\n")
+                    }
+                    append("\n")
                     append(probe)
                 }
                 if (dialog.isShowing) {
@@ -542,13 +580,160 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    private enum class GestureMode { NONE, BRIGHTNESS, VOLUME, SEEK }
+
+    private var gestureMode = GestureMode.NONE
+    private var gestureStartBrightness = 0.5f
+    private var gestureStartVolume = 0f
+    private var gestureMaxVolume = 15
+    private var gestureStartPosMs = 0L
+    private var gestureTargetPosMs = 0L
+    private var gestureStartX = 0f
+    private var gestureStartY = 0f
+    private var gestureEdgeIgnored = false
+
+    private val hideGestureHudRunnable = Runnable {
+        binding.tvGestureHud.visibility = View.GONE
+    }
+
+    private fun showGestureHud(text: String, autoHideMs: Long = 0L) {
+        binding.tvGestureHud.text = text
+        binding.tvGestureHud.visibility = View.VISIBLE
+        handler.removeCallbacks(hideGestureHudRunnable)
+        if (autoHideMs > 0L) {
+            handler.postDelayed(hideGestureHudRunnable, autoHideMs)
+        }
+    }
+
+    private fun setupTouchGestures() {
+        val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val density = resources.displayMetrics.density
+        val edgeMarginPx = 36f * density
+        val touchSlopPx = 14f * density
+
+        val detector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                toggleControls()
+                return true
+            }
+
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                val width = binding.rootFrame.width.coerceAtLeast(1)
+                if (e.x < width / 2f) {
+                    seekBy(-10_000L)
+                    showGestureHud("⏪ -10s", 750L)
+                } else {
+                    seekBy(10_000L)
+                    showGestureHud("⏩ +10s", 750L)
+                }
+                return true
+            }
+        })
+
+        binding.rootFrame.setOnTouchListener { view, event ->
+            detector.onTouchEvent(event)
+
+            val width = view.width.coerceAtLeast(1).toFloat()
+            val height = view.height.coerceAtLeast(1).toFloat()
+
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    gestureMode = GestureMode.NONE
+                    gestureStartX = event.x
+                    gestureStartY = event.y
+                    // Ignore touches near top/bottom edges so Android system gestures work normally
+                    gestureEdgeIgnored = event.y < edgeMarginPx || event.y > (height - edgeMarginPx)
+
+                    val lpBrightness = window.attributes.screenBrightness
+                    gestureStartBrightness = if (lpBrightness in 0.01f..1.0f) lpBrightness else 0.5f
+
+                    gestureMaxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                    gestureStartVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()
+
+                    gestureStartPosMs = player?.currentPosition?.coerceAtLeast(0L) ?: 0L
+                    gestureTargetPosMs = gestureStartPosMs
+                }
+
+                MotionEvent.ACTION_MOVE -> {
+                    if (gestureEdgeIgnored) return@setOnTouchListener true
+                    val dx = event.x - gestureStartX
+                    val dy = event.y - gestureStartY
+
+                    if (gestureMode == GestureMode.NONE) {
+                        if (abs(dx) > touchSlopPx || abs(dy) > touchSlopPx) {
+                            gestureMode = if (abs(dx) > abs(dy) * 1.2f) {
+                                GestureMode.SEEK
+                            } else if (gestureStartX < width / 2f) {
+                                GestureMode.BRIGHTNESS
+                            } else {
+                                GestureMode.VOLUME
+                            }
+                        }
+                    }
+
+                    when (gestureMode) {
+                        GestureMode.BRIGHTNESS -> {
+                            val delta = -dy / (height * 0.65f)
+                            val newBright = (gestureStartBrightness + delta).coerceIn(0.02f, 1.0f)
+                            val lp = window.attributes
+                            lp.screenBrightness = newBright
+                            window.attributes = lp
+                            val pct = (newBright * 100f).roundToInt()
+                            showGestureHud("☀ Độ sáng: $pct%")
+                        }
+
+                        GestureMode.VOLUME -> {
+                            val deltaSteps = (-dy / (height * 0.65f)) * gestureMaxVolume
+                            val targetVol = (gestureStartVolume + deltaSteps)
+                                .roundToInt()
+                                .coerceIn(0, gestureMaxVolume)
+                            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, targetVol, 0)
+                            val pct = ((targetVol.toFloat() / gestureMaxVolume) * 100f).roundToInt()
+                            showGestureHud("🔊 Âm lượng: $pct%")
+                        }
+
+                        GestureMode.SEEK -> {
+                            val dur = player?.duration?.coerceAtLeast(0L) ?: 0L
+                            if (dur > 0L) {
+                                // Full screen width swipe = ~90 seconds seek
+                                val deltaMs = ((dx / width) * 90_000f).toLong()
+                                gestureTargetPosMs = (gestureStartPosMs + deltaMs).coerceIn(0L, dur)
+                                val actualDeltaSec = (gestureTargetPosMs - gestureStartPosMs) / 1000L
+                                val arrow = if (actualDeltaSec >= 0) "⏩" else "⏪"
+                                val sign = if (actualDeltaSec >= 0) "+" else ""
+                                showGestureHud(
+                                    "$arrow $sign${actualDeltaSec}s\n${formatTime(gestureTargetPosMs)} / ${formatTime(dur)}"
+                                )
+                            }
+                        }
+
+                        GestureMode.NONE -> Unit
+                    }
+                }
+
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (gestureMode == GestureMode.SEEK) {
+                        val dur = player?.duration?.coerceAtLeast(0L) ?: 0L
+                        if (dur > 0L && abs(gestureTargetPosMs - gestureStartPosMs) >= 1000L) {
+                            player?.seekTo(gestureTargetPosMs)
+                            ttsEngine.reset()
+                        }
+                    }
+                    if (gestureMode != GestureMode.NONE) {
+                        handler.removeCallbacks(hideGestureHudRunnable)
+                        handler.postDelayed(hideGestureHudRunnable, 650L)
+                    }
+                    gestureMode = GestureMode.NONE
+                }
+            }
+            true
+        }
+    }
+
     private fun setupControls() {
         updateAiButtonLabel()
         updateOffsetLabel()
-
-        binding.rootFrame.setOnClickListener {
-            toggleControls()
-        }
+        setupTouchGestures()
 
         binding.btnBack.setOnClickListener { finish() }
 
