@@ -124,6 +124,7 @@ class PlayerActivity : AppCompatActivity() {
         )
 
         setupControls()
+        binding.playerView.subtitleView?.visibility = View.GONE
         applyDisplaySettings(prefs.getDisplaySettings())
         handlePlayerIntent(intent)
     }

@@ -25,27 +25,28 @@
             app:use_controller="false" />
     </FrameLayout>
 
-    <!-- Crisp custom subtitle overlay (follows video bounds safely) -->
-    <TextView
+    <!-- Crisp cinema-style subtitle overlay: white text with thick black outline, no background box -->
+    <com.subdub.player.ui.OutlinedSubtitleTextView
         android:id="@+id/tvSubtitleOverlay"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|center_horizontal"
-        android:layout_marginStart="40dp"
-        android:layout_marginEnd="40dp"
-        android:layout_marginBottom="44dp"
-        android:background="@color/sub_bg"
+        android:layout_marginStart="32dp"
+        android:layout_marginEnd="32dp"
+        android:layout_marginBottom="36dp"
+        android:background="@android:color/transparent"
         android:gravity="center"
-        android:paddingStart="14dp"
-        android:paddingTop="6dp"
-        android:paddingEnd="14dp"
-        android:paddingBottom="6dp"
-        android:shadowColor="#000000"
-        android:shadowDx="1"
-        android:shadowDy="1"
-        android:shadowRadius="4"
+        android:lineSpacingExtra="2dp"
+        android:paddingStart="8dp"
+        android:paddingTop="4dp"
+        android:paddingEnd="8dp"
+        android:paddingBottom="4dp"
+        android:shadowColor="#CC000000"
+        android:shadowDx="0"
+        android:shadowDy="2"
+        android:shadowRadius="3"
         android:textColor="#FFFFFF"
-        android:textSize="20sp"
+        android:textSize="21sp"
         android:textStyle="bold"
         android:visibility="gone" />
 
