@@ -199,6 +199,7 @@ class SettingsDialog(
             prefs.autoSearchSub = binding.cbAutoSearch.isChecked
             prefs.showSubtitleText = binding.cbShowSubText.isChecked
             prefs.subDlApiKey = binding.etSubDlKey.text.toString()
+            prefs.subSourceApiKey = binding.etSubSourceKey.text.toString()
             prefs.openSubtitlesApiKey = binding.etOpenSubKey.text.toString()
             prefs.geminiApiKey = binding.etGeminiKey.text.toString()
 
@@ -360,6 +361,7 @@ class SettingsDialog(
         binding.cbShowSubText.isChecked = prefs.showSubtitleText
 
         binding.etSubDlKey.setText(prefs.subDlApiKey)
+        binding.etSubSourceKey.setText(prefs.subSourceApiKey)
         binding.etOpenSubKey.setText(prefs.openSubtitlesApiKey)
         binding.etGeminiKey.setText(prefs.geminiApiKey)
     }

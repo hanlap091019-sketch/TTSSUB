@@ -1033,16 +1033,27 @@ class PlayerActivity : AppCompatActivity() {
         }
         showBadge("Đang tự tìm sub cho \"${parsed.title}$se\"...")
         lifecycleScope.launch {
-            val results = subRepo.search(
+            val searchOutcome = subRepo.searchWithDiagnostics(
                 query = parsed.title,
                 languages = "VI,EN",
                 season = parsed.season,
-                episode = parsed.episode
+                episode = parsed.episode,
+                isManualQuery = false
             )
+            val results = searchOutcome.results
             subtitleSearchState.query = parsed.title
             subtitleSearchState.seasonText = parsed.season?.toString().orEmpty()
             subtitleSearchState.episodeText = parsed.episode?.toString().orEmpty()
             subtitleSearchState.results = results
+            subtitleSearchState.freeResults = searchOutcome.freeResults
+            subtitleSearchState.subSourceResults = searchOutcome.subSourceResults
+            subtitleSearchState.subDlResults = searchOutcome.subDlResults
+            subtitleSearchState.openSubResults = searchOutcome.openSubResults
+            subtitleSearchState.sourceSummary = searchOutcome.sourceSummary
+            subtitleSearchState.freeStatus = searchOutcome.freeStatus
+            subtitleSearchState.subSourceStatus = searchOutcome.subSourceStatus
+            subtitleSearchState.subDlStatus = searchOutcome.subDlStatus
+            subtitleSearchState.openSubStatus = searchOutcome.openSubStatus
 
             if (results.isEmpty()) {
                 showBadge("Không thấy sub tự động -> bấm [Tìm Sub]")

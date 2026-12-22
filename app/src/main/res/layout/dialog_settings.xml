@@ -236,6 +236,27 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
+            android:text="API Key SubSource (miễn phí 7200 lượt/ngày - subsource.net/dashboard/api)"
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp" />
+
+        <EditText
+            android:id="@+id/etSubSourceKey"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:background="@drawable/input_bg"
+            android:hint="Dán SubSource API key…"
+            android:inputType="textNoSuggestions"
+            android:padding="10dp"
+            android:singleLine="true"
+            android:textColor="@color/text_primary"
+            android:textColorHint="@color/text_secondary" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
             android:text="API Key OpenSubtitles REST v1 (tùy chọn)"
             android:textColor="@color/text_secondary"
             android:textSize="12sp" />

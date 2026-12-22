@@ -67,6 +67,10 @@ class PrefsManager(context: Context) {
         get() = prefs.getString("subdl_api_key", "") ?: ""
         set(value) = prefs.edit().putString("subdl_api_key", value.trim()).apply()
 
+    var subSourceApiKey: String
+        get() = prefs.getString("subsource_api_key", "") ?: ""
+        set(value) = prefs.edit().putString("subsource_api_key", value.trim()).apply()
+
     var openSubtitlesApiKey: String
         get() = prefs.getString("opensubtitles_api_key", "") ?: ""
         set(value) = prefs.edit().putString("opensubtitles_api_key", value.trim()).apply()

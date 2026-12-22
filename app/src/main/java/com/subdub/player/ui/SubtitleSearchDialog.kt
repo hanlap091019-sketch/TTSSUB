@@ -3,14 +3,18 @@ package com.subdub.player.ui
 import android.app.Dialog
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.widget.Button
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleCoroutineScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.subdub.player.R
 import com.subdub.player.data.PrefsManager
 import com.subdub.player.databinding.DialogSubtitleSearchBinding
 import com.subdub.player.databinding.ItemSubtitleResultBinding
@@ -20,16 +24,30 @@ import com.subdub.player.subtitle.SrtParser
 import com.subdub.player.subtitle.SubtitleRepository
 import kotlinx.coroutines.launch
 
+enum class SubSourceTab {
+    ALL, FREE, SUBSOURCE, SUBDL, OPENSUB
+}
+
 /**
- * Holds last search inputs and results across dialog open/close cycles
- * so the user never has to retype after a failed subtitle download.
+ * Holds last search inputs, per-source results, statuses, and selected tab across dialog
+ * open/close cycles so the user never loses results after a failed download.
  */
 data class SubtitleSearchState(
     var query: String = "",
     var seasonText: String = "",
     var episodeText: String = "",
     var results: List<SubtitleResult> = emptyList(),
-    var statusText: String = ""
+    var freeResults: List<SubtitleResult> = emptyList(),
+    var subSourceResults: List<SubtitleResult> = emptyList(),
+    var subDlResults: List<SubtitleResult> = emptyList(),
+    var openSubResults: List<SubtitleResult> = emptyList(),
+    var sourceSummary: String = "",
+    var freeStatus: String = "",
+    var subSourceStatus: String = "",
+    var subDlStatus: String = "",
+    var openSubStatus: String = "",
+    var statusText: String = "",
+    var selectedTab: SubSourceTab = SubSourceTab.ALL
 )
 
 class SubtitleSearchDialog(
@@ -60,7 +78,7 @@ class SubtitleSearchDialog(
         window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             setLayout(
-                (context.resources.displayMetrics.widthPixels * 0.84f).toInt().coerceIn(360, 780),
+                (context.resources.displayMetrics.widthPixels * 0.88f).toInt().coerceIn(360, 820),
                 WindowManager.LayoutParams.WRAP_CONTENT
             )
         }
@@ -68,21 +86,26 @@ class SubtitleSearchDialog(
         binding.rvResults.layoutManager = LinearLayoutManager(context)
         binding.rvResults.adapter = adapter
 
+        binding.btnTabAll.setOnClickListener { selectTab(SubSourceTab.ALL) }
+        binding.btnTabFree.setOnClickListener { selectTab(SubSourceTab.FREE) }
+        binding.btnTabSubSource.setOnClickListener { selectTab(SubSourceTab.SUBSOURCE) }
+        binding.btnTabSubDl.setOnClickListener { selectTab(SubSourceTab.SUBDL) }
+        binding.btnTabOpenSub.setOnClickListener { selectTab(SubSourceTab.OPENSUB) }
+
         // Restore previous search state if present; otherwise prefill from reliable parsed title
         if (searchState.query.isNotBlank() || searchState.results.isNotEmpty()) {
             binding.etSearchQuery.setText(searchState.query)
             binding.etSeason.setText(searchState.seasonText)
             binding.etEpisode.setText(searchState.episodeText)
-            adapter.submit(searchState.results)
-            binding.tvSearchStatus.text = searchState.statusText.ifBlank {
-                "Kết quả tìm trước đó (${searchState.results.size} phụ đề):"
-            }
+            updateTabLabelsAndStyle()
+            renderActiveTab(keepCustomStatus = searchState.statusText.isNotBlank())
         } else {
             if (initialParsed.isReliable) {
                 binding.etSearchQuery.setText(initialParsed.title)
             }
             initialParsed.season?.let { binding.etSeason.setText(it.toString()) }
             initialParsed.episode?.let { binding.etEpisode.setText(it.toString()) }
+            updateTabLabelsAndStyle()
 
             if (initialParsed.isReliable && initialParsed.title.isNotBlank()) {
                 performSearch(initialParsed.title, initialParsed.season, initialParsed.episode)
@@ -110,6 +133,104 @@ class SubtitleSearchDialog(
         }
     }
 
+    private fun selectTab(tab: SubSourceTab) {
+        searchState.selectedTab = tab
+        updateTabLabelsAndStyle()
+        renderActiveTab(keepCustomStatus = false)
+    }
+
+    private fun updateTabLabelsAndStyle() {
+        binding.btnTabAll.text = "Tất cả (${searchState.results.size})"
+        binding.btnTabFree.text = "Free (${searchState.freeResults.size})"
+        binding.btnTabSubSource.text = "SubSource (${searchState.subSourceResults.size})"
+        binding.btnTabSubDl.text = "SubDL (${searchState.subDlResults.size})"
+        binding.btnTabOpenSub.text = "OpenSub (${searchState.openSubResults.size})"
+
+        val tabButtons: List<Pair<SubSourceTab, Button>> = listOf(
+            SubSourceTab.ALL to binding.btnTabAll,
+            SubSourceTab.FREE to binding.btnTabFree,
+            SubSourceTab.SUBSOURCE to binding.btnTabSubSource,
+            SubSourceTab.SUBDL to binding.btnTabSubDl,
+            SubSourceTab.OPENSUB to binding.btnTabOpenSub
+        )
+
+        val white = ContextCompat.getColor(context, R.color.text_primary)
+        val gray = ContextCompat.getColor(context, R.color.text_secondary)
+
+        tabButtons.forEach { (tab, btn) ->
+            val active = tab == searchState.selectedTab
+            btn.setBackgroundResource(if (active) R.drawable.btn_tab_active else R.drawable.btn_focus_bg)
+            btn.setTextColor(if (active) white else gray)
+            btn.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+        }
+    }
+
+    private fun renderActiveTab(keepCustomStatus: Boolean) {
+        val list = when (searchState.selectedTab) {
+            SubSourceTab.ALL -> searchState.results
+            SubSourceTab.FREE -> searchState.freeResults
+            SubSourceTab.SUBSOURCE -> searchState.subSourceResults
+            SubSourceTab.SUBDL -> searchState.subDlResults
+            SubSourceTab.OPENSUB -> searchState.openSubResults
+        }
+        adapter.submit(list)
+
+        if (keepCustomStatus && searchState.statusText.isNotBlank()) {
+            binding.tvSearchStatus.text = searchState.statusText
+            return
+        }
+
+        val viCount = list.count { it.language.startsWith("VI", ignoreCase = true) }
+        val otherCount = list.size - viCount
+
+        val status = when (searchState.selectedTab) {
+            SubSourceTab.ALL -> {
+                if (list.isEmpty()) {
+                    "Chưa có kết quả [${searchState.sourceSummary.ifBlank { "bấm Tìm" }}]."
+                } else {
+                    "Tất cả: $viCount VI + $otherCount EN [${searchState.sourceSummary}]"
+                }
+            }
+            SubSourceTab.FREE -> {
+                val st = searchState.freeStatus.ifBlank { "Free (không cần key)" }
+                if (list.isEmpty()) "$st — thử gõ tên tiếng Anh chuẩn hoặc mã IMDb (tt...)."
+                else "Nguồn Free (không giới hạn): $viCount VI + $otherCount EN ($st)"
+            }
+            SubSourceTab.SUBSOURCE -> {
+                val st = searchState.subSourceStatus.ifBlank { "SubSource" }
+                if (prefs.subSourceApiKey.isBlank()) {
+                    "SubSource chưa có API key -> vào [Cài đặt] dán key miễn phí (7200 lượt/ngày tại subsource.net/dashboard/api)."
+                } else if (list.isEmpty()) {
+                    "$st — không có kết quả trên SubSource."
+                } else {
+                    "Nguồn SubSource: $viCount VI + $otherCount EN ($st)"
+                }
+            }
+            SubSourceTab.SUBDL -> {
+                val st = searchState.subDlStatus.ifBlank { "SubDL" }
+                if (prefs.subDlApiKey.isBlank()) {
+                    "SubDL chưa có API key -> vào [Cài đặt] dán key miễn phí tại subdl.com/panel/api."
+                } else if (list.isEmpty()) {
+                    "$st — không có kết quả trên SubDL."
+                } else {
+                    "Nguồn SubDL: $viCount VI + $otherCount EN ($st)"
+                }
+            }
+            SubSourceTab.OPENSUB -> {
+                val st = searchState.openSubStatus.ifBlank { "OpenSubtitles" }
+                if (prefs.openSubtitlesApiKey.isBlank()) {
+                    "OpenSub chưa có API key -> vào [Cài đặt] dán key (hoặc dùng tab Free không cần key)."
+                } else if (list.isEmpty()) {
+                    "$st — không có kết quả trên OpenSubtitles."
+                } else {
+                    "Nguồn OpenSubtitles: $viCount VI + $otherCount EN ($st)"
+                }
+            }
+        }
+        searchState.statusText = status
+        binding.tvSearchStatus.text = status
+    }
+
     private fun saveInputsToState() {
         searchState.query = binding.etSearchQuery.text.toString().trim()
         searchState.seasonText = binding.etSeason.text.toString().trim()
@@ -117,12 +238,8 @@ class SubtitleSearchDialog(
     }
 
     private fun updateNoKeyHint() {
-        val extra = if (prefs.subDlApiKey.isBlank() && prefs.openSubtitlesApiKey.isBlank()) {
-            " (dùng nguồn Free không cần key; có thể thêm key SubDL trong Cài đặt)"
-        } else {
-            ""
-        }
-        binding.tvSearchStatus.text = "Nhập tên tiếng Anh hoặc mã IMDb (tt...) + S/E nếu phim bộ rồi bấm Tìm$extra."
+        binding.tvSearchStatus.text =
+            "Nhập tên tiếng Anh hoặc mã IMDb (tt...) + S/E nếu phim bộ rồi bấm Tìm (tab Free không cần key!)."
     }
 
     private fun performSearch(query: String, season: Int?, episode: Int?) {
@@ -135,23 +252,32 @@ class SubtitleSearchDialog(
             if (season != null) append(" S$season")
             if (episode != null) append(" E$episode")
         }
-        binding.tvSearchStatus.text = "Đang tìm phụ đề cho \"$q$seInfo\"..."
+        binding.tvSearchStatus.text = "Đang tìm song song 4 nguồn cho \"$q$seInfo\"..."
         binding.btnDoSearch.isEnabled = false
         scope.launch {
-            val outcome = repository.searchWithDiagnostics(q, "VI,EN", season = season, episode = episode)
-            val results = outcome.results
+            val outcome = repository.searchWithDiagnostics(
+                query = q,
+                languages = "VI,EN",
+                season = season,
+                episode = episode,
+                isManualQuery = true
+            )
             binding.btnDoSearch.isEnabled = true
-            searchState.results = results
-            adapter.submit(results)
-            val viCount = results.count { it.language.startsWith("VI", ignoreCase = true) }
-            val otherCount = results.size - viCount
-            val status = if (results.isEmpty()) {
-                "Không thấy sub cho \"$q$seInfo\" [${outcome.sourceSummary}]. Thử tên tiếng Anh ngắn hơn hoặc mã IMDb (tt...)."
-            } else {
-                "Tìm thấy $viCount sub Việt + $otherCount sub Anh [${outcome.sourceSummary}]:"
-            }
-            searchState.statusText = status
-            binding.tvSearchStatus.text = status
+
+            searchState.results = outcome.results
+            searchState.freeResults = outcome.freeResults
+            searchState.subSourceResults = outcome.subSourceResults
+            searchState.subDlResults = outcome.subDlResults
+            searchState.openSubResults = outcome.openSubResults
+            searchState.sourceSummary = outcome.sourceSummary
+            searchState.freeStatus = outcome.freeStatus
+            searchState.subSourceStatus = outcome.subSourceStatus
+            searchState.subDlStatus = outcome.subDlStatus
+            searchState.openSubStatus = outcome.openSubStatus
+            searchState.statusText = ""
+
+            updateTabLabelsAndStyle()
+            renderActiveTab(keepCustomStatus = false)
         }
     }
 
@@ -172,7 +298,7 @@ class SubtitleSearchDialog(
             val rawText = outcome.text
             if (rawText.isNullOrBlank()) {
                 val err = outcome.error ?: "Không tải được file"
-                val msg = "Lỗi tải: $err — hãy bấm chọn dòng khác bên dưới!"
+                val msg = "Lỗi tải: $err — hãy bấm chọn dòng khác hoặc đổi tab nguồn!"
                 searchState.statusText = msg
                 binding.tvSearchStatus.text = msg
                 return@launch
@@ -180,7 +306,7 @@ class SubtitleSearchDialog(
 
             val parsedCues = SrtParser.parse(rawText)
             if (parsedCues.isEmpty()) {
-                val msg = "File sub này rỗng hoặc sai định dạng — hãy bấm chọn dòng khác bên dưới!"
+                val msg = "File sub này rỗng hoặc sai định dạng — hãy bấm chọn dòng khác!"
                 searchState.statusText = msg
                 binding.tvSearchStatus.text = msg
                 return@launch

@@ -149,6 +149,7 @@ class LanConfigServer(
             prefs.baseSpeechRate = r.coerceIn(0.75f, 1.6f)
         }
         form["subdl_key"]?.let { prefs.subDlApiKey = it }
+        form["subsource_key"]?.let { prefs.subSourceApiKey = it }
         form["opensub_key"]?.let { prefs.openSubtitlesApiKey = it }
         form["gemini_key"]?.let { prefs.geminiApiKey = it }
         prefs.autoSearchSub = form.containsKey("auto_search")
@@ -233,6 +234,9 @@ class LanConfigServer(
 
     <label>SubDL API Key (miễn phí - subdl.com)</label>
     <input type="text" name="subdl_key" value="${esc(prefs.subDlApiKey)}" placeholder="Dán SubDL key...">
+
+    <label>SubSource API Key (miễn phí 7200/ngày - subsource.net/dashboard/api)</label>
+    <input type="text" name="subsource_key" value="${esc(prefs.subSourceApiKey)}" placeholder="Dán SubSource key...">
 
     <label>OpenSubtitles REST v1 API Key (miễn phí)</label>
     <input type="text" name="opensub_key" value="${esc(prefs.openSubtitlesApiKey)}" placeholder="Dán OpenSubtitles key...">
