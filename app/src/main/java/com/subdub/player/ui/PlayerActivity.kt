@@ -395,7 +395,6 @@ class PlayerActivity : AppCompatActivity() {
                     }
 
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
-                        binding.btnPlayPause.text = if (isPlaying) "⏸ Tạm dừng" else "▶ Phát"
                         binding.btnCenterPlayPause.text = if (isPlaying) "⏸" else "▶"
                         if (!isPlaying) ttsEngine.stopCurrent()
                     }
@@ -742,16 +741,6 @@ class PlayerActivity : AppCompatActivity() {
 
         binding.btnBack.setOnClickListener { finish() }
 
-        binding.btnRewind.setOnClickListener {
-            seekBy(-10_000L)
-            resetHideTimer()
-        }
-
-        binding.btnForward.setOnClickListener {
-            seekBy(10_000L)
-            resetHideTimer()
-        }
-
         val togglePlayPause = {
             player?.let {
                 if (it.isPlaying) it.pause() else it.play()
@@ -759,7 +748,6 @@ class PlayerActivity : AppCompatActivity() {
             resetHideTimer()
         }
 
-        binding.btnPlayPause.setOnClickListener { togglePlayPause() }
         binding.btnCenterPlayPause.setOnClickListener { togglePlayPause() }
         binding.btnCenterRewind.setOnClickListener {
             seekBy(-10_000L)
@@ -780,7 +768,7 @@ class PlayerActivity : AppCompatActivity() {
             if (!prefs.aiDubEnabled) {
                 ttsEngine.stopCurrent()
             } else {
-                ttsEngine.reset()
+                ttsEngine.reloadVoice()
             }
             updateAiButtonLabel()
             showBadge(if (prefs.aiDubEnabled) "Đã BẬT AI đọc phụ đề" else "Đã TẮT AI đọc phụ đề")
@@ -832,9 +820,9 @@ class PlayerActivity : AppCompatActivity() {
         binding.btnPlayerSettings.setOnClickListener {
             handler.removeCallbacks(hideOverlayRunnable)
             SettingsDialog(this, prefs) {
-                ttsEngine.reset()
+                ttsEngine.reloadVoice()
                 updateAiButtonLabel()
-                showBadge("Đã lưu cài đặt")
+                showBadge("Đã lưu cài đặt giọng đọc")
             }.show()
         }
 
@@ -1040,8 +1028,10 @@ class PlayerActivity : AppCompatActivity() {
         }
         subtitleCues = parsed
         lastDisplayedCueIndex = -1
-        ttsEngine.reset()
-        showBadge("Đã nạp ${parsed.size} câu sub ($label)")
+        ttsEngine.reloadVoice()
+        val aiNote = if (prefs.aiDubEnabled) "" else " • AI Đọc đang TẮT"
+        showBadge("Đã nạp ${parsed.size} câu sub ($label)$aiNote")
+        updatePlaybackAndSubSync()
     }
 
     private fun translateCurrentSubtitleWithGemini() {

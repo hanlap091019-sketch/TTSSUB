@@ -15,7 +15,7 @@
             android:layout_height="wrap_content"
             android:text="Cài đặt Giọng AI &amp; API Phụ đề"
             android:textColor="@color/accent"
-            android:textSize="16sp"
+            android:textSize="17sp"
             android:textStyle="bold" />
 
         <TextView
@@ -26,7 +26,7 @@
             android:background="#0C4A6E"
             android:padding="10dp"
             android:text="Nhập key từ ĐT (cùng Wi-Fi): đang khởi động…"
-            android:textColor="#E0F2FE"
+            android:textColor="#FFFFFF"
             android:textSize="13sp"
             android:textStyle="bold" />
 
@@ -34,84 +34,102 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:text="Giọng đọc AI"
+            android:text="Chọn nguồn giọng đọc"
             android:textColor="@color/text_primary"
-            android:textSize="13sp" />
+            android:textSize="14sp"
+            android:textStyle="bold" />
 
         <RadioGroup
             android:id="@+id/rgVoice"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp">
+            android:layout_marginTop="6dp">
 
             <RadioButton
                 android:id="@+id/rbHoaiMy"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:buttonTint="@color/accent"
                 android:focusable="true"
-                android:text="Edge AI - Hoài My (Nữ miền Nam)"
-                android:textColor="@color/text_primary" />
+                android:paddingVertical="4dp"
+                android:text="Edge AI - Hoài My (Nữ VN - Miền Nam)"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp" />
 
             <RadioButton
                 android:id="@+id/rbNamMinh"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:buttonTint="@color/accent"
                 android:focusable="true"
-                android:text="Edge AI - Nam Minh (Nam giọng Bắc)"
-                android:textColor="@color/text_primary" />
+                android:paddingVertical="4dp"
+                android:text="Edge AI - Nam Minh (Nam VN - Miền Nam)"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp" />
 
             <RadioButton
                 android:id="@+id/rbGoogleBac"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:buttonTint="@color/accent"
                 android:focusable="true"
-                android:text="Google TTS (Nữ giọng Bắc - HTTPS siêu ổn định)"
-                android:textColor="@color/text_primary" />
-
-            <RadioButton
-                android:id="@+id/rbEmmaMulti"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:focusable="true"
-                android:text="Edge AI - Emma Đa ngôn ngữ (Nữ giọng Bắc)"
-                android:textColor="@color/text_primary" />
-
-            <RadioButton
-                android:id="@+id/rbAndrewMulti"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:focusable="true"
-                android:text="Edge AI - Andrew Đa ngôn ngữ (Nam giọng Bắc)"
-                android:textColor="@color/text_primary" />
+                android:paddingVertical="4dp"
+                android:text="Google Translate TTS (Nữ VN - HTTPS ổn định)"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp" />
 
             <RadioButton
                 android:id="@+id/rbSystemTts"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:buttonTint="@color/accent"
                 android:focusable="true"
-                android:text="TTS mặc định của máy (Offline)"
-                android:textColor="@color/text_primary" />
+                android:paddingVertical="4dp"
+                android:text="TTS trên máy Android (Có giọng Miền Bắc / Nam - Chọn bên dưới)"
+                android:textColor="@color/accent_warm"
+                android:textSize="13sp"
+                android:textStyle="bold" />
         </RadioGroup>
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="Danh sách giọng tiếng Việt trên máy (Google TTS thường có 4–6 giọng Bắc/Nam):"
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp" />
+
+        <Spinner
+            android:id="@+id/spinnerSystemVoice"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginTop="4dp"
+            android:background="@drawable/input_bg"
+            android:focusable="true"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:popupBackground="#0F172A" />
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="10dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
             <Button
                 android:id="@+id/btnTestVoice"
                 android:layout_width="wrap_content"
-                android:layout_height="36dp"
+                android:layout_height="40dp"
                 android:background="@drawable/btn_focus_bg"
                 android:focusable="true"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
                 android:text="🔊 Thử giọng đã chọn"
                 android:textAllCaps="false"
                 android:textColor="@color/accent"
-                android:textSize="12sp" />
+                android:textSize="13sp"
+                android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/tvTestVoiceStatus"
@@ -127,7 +145,7 @@
             android:id="@+id/tvDuckLabel"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
+            android:layout_marginTop="12dp"
             android:text="Âm lượng phim khi AI nói (Ducking): 22%"
             android:textColor="@color/text_primary"
             android:textSize="13sp" />
@@ -160,6 +178,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
+            android:buttonTint="@color/accent"
             android:focusable="true"
             android:text="Tự động tìm phụ đề khi mở từ CloudStream"
             android:textColor="@color/text_primary" />
@@ -168,6 +187,7 @@
             android:id="@+id/cbShowSubText"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:buttonTint="@color/accent"
             android:focusable="true"
             android:text="Hiện chữ phụ đề trên màn hình"
             android:textColor="@color/text_primary" />
@@ -176,7 +196,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:text="API Key SubDL (miễn phí - subdl.com)"
+            android:text="API Key SubDL (miễn phí - subdl.com, tùy chọn)"
             android:textColor="@color/text_secondary"
             android:textSize="12sp" />
 
@@ -185,7 +205,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:background="#0F172A"
+            android:background="@drawable/input_bg"
             android:hint="Dán SubDL API key…"
             android:inputType="textNoSuggestions"
             android:padding="10dp"
@@ -197,7 +217,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            android:text="API Key OpenSubtitles REST v1 (miễn phí)"
+            android:text="API Key OpenSubtitles REST v1 (tùy chọn)"
             android:textColor="@color/text_secondary"
             android:textSize="12sp" />
 
@@ -206,7 +226,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:background="#0F172A"
+            android:background="@drawable/input_bg"
             android:hint="Dán OpenSubtitles API key…"
             android:inputType="textNoSuggestions"
             android:padding="10dp"
@@ -227,7 +247,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:background="#0F172A"
+            android:background="@drawable/input_bg"
             android:hint="Dán Gemini API key…"
             android:inputType="textNoSuggestions"
             android:padding="10dp"
@@ -244,13 +264,14 @@
             <Button
                 android:id="@+id/btnCancelSettings"
                 android:layout_width="0dp"
-                android:layout_height="40dp"
+                android:layout_height="44dp"
                 android:layout_weight="1"
                 android:background="@drawable/btn_focus_bg"
                 android:focusable="true"
                 android:text="Hủy"
                 android:textAllCaps="false"
-                android:textColor="@color/text_primary" />
+                android:textColor="@color/text_primary"
+                android:textStyle="bold" />
 
             <Space
                 android:layout_width="10dp"
@@ -259,13 +280,14 @@
             <Button
                 android:id="@+id/btnSaveSettings"
                 android:layout_width="0dp"
-                android:layout_height="40dp"
+                android:layout_height="44dp"
                 android:layout_weight="1"
                 android:background="@drawable/btn_focus_bg"
                 android:focusable="true"
                 android:text="Lưu cài đặt"
                 android:textAllCaps="false"
-                android:textColor="@color/accent" />
+                android:textColor="@color/accent"
+                android:textStyle="bold" />
         </LinearLayout>
     </LinearLayout>
 </ScrollView>

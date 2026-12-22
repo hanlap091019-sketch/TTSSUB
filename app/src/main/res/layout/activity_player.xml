@@ -96,7 +96,7 @@
         android:id="@+id/controlsOverlay"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#66000000"
+        android:background="#8C000000"
         android:orientation="vertical"
         android:padding="18dp"
         android:visibility="gone">
@@ -154,7 +154,7 @@
 
             <Button
                 android:id="@+id/btnCenterRewind"
-                android:layout_width="68dp"
+                android:layout_width="76dp"
                 android:layout_height="56dp"
                 android:background="@drawable/btn_focus_bg"
                 android:focusable="true"
@@ -166,7 +166,7 @@
 
             <Button
                 android:id="@+id/btnCenterPlayPause"
-                android:layout_width="86dp"
+                android:layout_width="88dp"
                 android:layout_height="72dp"
                 android:layout_marginStart="28dp"
                 android:layout_marginEnd="28dp"
@@ -180,7 +180,7 @@
 
             <Button
                 android:id="@+id/btnCenterForward"
-                android:layout_width="68dp"
+                android:layout_width="76dp"
                 android:layout_height="56dp"
                 android:background="@drawable/btn_focus_bg"
                 android:focusable="true"
@@ -246,54 +246,9 @@
                     android:orientation="horizontal">
 
                     <Button
-                        android:id="@+id/btnRewind"
-                        android:layout_width="wrap_content"
-                        android:layout_height="40dp"
-                        android:background="@drawable/btn_focus_bg"
-                        android:focusable="true"
-                        android:minWidth="0dp"
-                        android:paddingStart="12dp"
-                        android:paddingEnd="12dp"
-                        android:text="-10s"
-                        android:textAllCaps="false"
-                        android:textColor="@color/text_primary"
-                        android:textSize="12sp" />
-
-                    <Button
-                        android:id="@+id/btnPlayPause"
-                        android:layout_width="wrap_content"
-                        android:layout_height="40dp"
-                        android:layout_marginStart="8dp"
-                        android:background="@drawable/btn_focus_bg"
-                        android:focusable="true"
-                        android:minWidth="0dp"
-                        android:paddingStart="16dp"
-                        android:paddingEnd="16dp"
-                        android:text="Tạm dừng"
-                        android:textAllCaps="false"
-                        android:textColor="@color/text_primary"
-                        android:textSize="12sp" />
-
-                    <Button
-                        android:id="@+id/btnForward"
-                        android:layout_width="wrap_content"
-                        android:layout_height="40dp"
-                        android:layout_marginStart="8dp"
-                        android:background="@drawable/btn_focus_bg"
-                        android:focusable="true"
-                        android:minWidth="0dp"
-                        android:paddingStart="12dp"
-                        android:paddingEnd="12dp"
-                        android:text="+10s"
-                        android:textAllCaps="false"
-                        android:textColor="@color/text_primary"
-                        android:textSize="12sp" />
-
-                    <Button
                         android:id="@+id/btnToggleAiDub"
                         android:layout_width="wrap_content"
                         android:layout_height="40dp"
-                        android:layout_marginStart="12dp"
                         android:background="@drawable/btn_focus_bg"
                         android:focusable="true"
                         android:minWidth="0dp"
@@ -302,7 +257,8 @@
                         android:text="AI Đọc: BẬT"
                         android:textAllCaps="false"
                         android:textColor="@color/accent"
-                        android:textSize="12sp" />
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
 
                     <Button
                         android:id="@+id/btnSwitchServer"

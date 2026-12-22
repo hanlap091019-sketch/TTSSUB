@@ -152,14 +152,23 @@ object SrtParser {
         val adjusted = positionMs - offsetMs
         var lo = 0
         var hi = cues.lastIndex
+        var candidate = -1
         while (lo <= hi) {
             val mid = (lo + hi) ushr 1
             val c = cues[mid]
-            when {
-                adjusted < c.startMs -> hi = mid - 1
-                adjusted > c.endMs -> lo = mid + 1
-                else -> return mid
+            if (adjusted >= c.startMs) {
+                candidate = mid
+                lo = mid + 1
+            } else {
+                hi = mid - 1
             }
+        }
+        if (candidate < 0) return -1
+        // Check the latest cue that started <= adjusted, and walk back briefly for overlapping cues
+        val minIdx = (candidate - 4).coerceAtLeast(0)
+        for (i in candidate downTo minIdx) {
+            val c = cues[i]
+            if (adjusted in c.startMs..c.endMs) return i
         }
         return -1
     }

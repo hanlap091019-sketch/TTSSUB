@@ -23,6 +23,10 @@ class PrefsManager(context: Context) {
         get() = prefs.getString("edge_voice", VOICE_HOAI_MY) ?: VOICE_HOAI_MY
         set(value) = prefs.edit().putString("edge_voice", value).apply()
 
+    var systemTtsVoice: String
+        get() = prefs.getString("system_tts_voice", "") ?: ""
+        set(value) = prefs.edit().putString("system_tts_voice", value.trim()).apply()
+
     var duckVolume: Float
         get() = prefs.getFloat("duck_volume", 0.22f)
         set(value) = prefs.edit().putFloat("duck_volume", value.coerceIn(0.0f, 1.0f)).apply()

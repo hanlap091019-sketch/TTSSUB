@@ -216,12 +216,10 @@ class LanConfigServer(
   <form method="POST" action="/save">
     <label>Giọng đọc AI</label>
     <select name="voice">
-      <option value="${PrefsManager.VOICE_HOAI_MY}" ${if (currentVoice == PrefsManager.VOICE_HOAI_MY) "selected" else ""}>Edge AI - Hoài My (Nữ miền Nam)</option>
-      <option value="${PrefsManager.VOICE_NAM_MINH}" ${if (currentVoice == PrefsManager.VOICE_NAM_MINH) "selected" else ""}>Edge AI - Nam Minh (Nam giọng Bắc)</option>
-      <option value="google" ${if (currentVoice == "google") "selected" else ""}>Google TTS (Nữ giọng Bắc - HTTPS siêu ổn định)</option>
-      <option value="${PrefsManager.VOICE_EMMA_MULTI}" ${if (currentVoice == PrefsManager.VOICE_EMMA_MULTI) "selected" else ""}>Edge AI - Emma Đa ngôn ngữ (Nữ giọng Bắc)</option>
-      <option value="${PrefsManager.VOICE_ANDREW_MULTI}" ${if (currentVoice == PrefsManager.VOICE_ANDREW_MULTI) "selected" else ""}>Edge AI - Andrew Đa ngôn ngữ (Nam giọng Bắc)</option>
-      <option value="system" ${if (currentVoice == "system") "selected" else ""}>TTS mặc định của máy (Offline)</option>
+      <option value="${PrefsManager.VOICE_HOAI_MY}" ${if (currentVoice == PrefsManager.VOICE_HOAI_MY) "selected" else ""}>Edge AI - Hoài My (Nữ VN - Miền Nam)</option>
+      <option value="${PrefsManager.VOICE_NAM_MINH}" ${if (currentVoice == PrefsManager.VOICE_NAM_MINH) "selected" else ""}>Edge AI - Nam Minh (Nam VN - Miền Nam)</option>
+      <option value="google" ${if (currentVoice == "google") "selected" else ""}>Google Translate TTS (Nữ VN - HTTPS ổn định)</option>
+      <option value="system" ${if (currentVoice == "system") "selected" else ""}>TTS trên máy Android (Chọn giọng Bắc/Nam trong app)</option>
     </select>
 
     <label>Âm lượng phim khi AI nói - Ducking (0 - 100%)</label>
