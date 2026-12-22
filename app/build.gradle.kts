@@ -40,8 +40,8 @@ android {
         targetSdk = 35
 
         // Increment versionCode (+1) on every release update
-        versionCode = 7
-        versionName = "1.0.6"
+        versionCode = 8
+        versionName = "1.0.7"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -133,4 +133,7 @@ dependencies {
 
     // JSON parsing
     implementation("com.google.code.gson:gson:2.11.0")
+
+    // Unit testing (verifies Edge TTS Sec-MS-GEC v2 token bit-for-bit)
+    testImplementation("junit:junit:4.13.2")
 }

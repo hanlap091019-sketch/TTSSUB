@@ -21,18 +21,25 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 
 /**
- * Lightweight direct Microsoft Edge Neural TTS client using OkHttp WebSocket.
- * No backend server required. Supports vi-VN-HoaiMyNeural and vi-VN-NamMinhNeural.
+ * Direct Microsoft Edge Neural TTS client using OkHttp WebSocket with:
+ * - Sec-MS-GEC v2 DRM token (<16-hex CS64>-<64-hex SHA256>)
+ * - Mandatory MUID cookie & Edge 143 headers
+ * - Automatic HTTP 403 Date-header clock-skew correction + retry
+ * - Local MP3 cache for instant playback
  */
 class EdgeTtsClient(
     private val cacheDir: File
 ) {
     private val ttsCacheDir = File(cacheDir, "edge_tts_cache").apply { mkdirs() }
 
+    @Volatile
+    var lastError: String? = null
+        private set
+
     private val client = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
+        .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
-        .writeTimeout(10, TimeUnit.SECONDS)
+        .writeTimeout(12, TimeUnit.SECONDS)
         .build()
 
     fun clearCache() {
@@ -53,9 +60,23 @@ class EdgeTtsClient(
             return@withContext outFile
         }
 
-        val audioBytes = fetchViaWebSocket(clean, voice, ratePercent) ?: return@withContext null
-        if (audioBytes.size < 256) return@withContext null
+        // First attempt with Sec-MS-GEC v2
+        var result = fetchViaWebSocket(clean, voice, ratePercent)
 
+        // If HTTP 403 with Date header (clock skew), adjust skew and retry once automatically
+        if (result.audioBytes == null && result.httpCode == 403 && !result.serverDateHeader.isNullOrBlank()) {
+            if (EdgeTtsDrm.adjustClockSkewFromDateHeader(result.serverDateHeader)) {
+                result = fetchViaWebSocket(clean, voice, ratePercent)
+            }
+        }
+
+        val audioBytes = result.audioBytes
+        if (audioBytes == null || audioBytes.size < 256) {
+            lastError = result.errorMessage ?: "Không nhận được âm thanh"
+            return@withContext null
+        }
+
+        lastError = null
         runCatching {
             val tmp = File(ttsCacheDir, "$key.tmp")
             tmp.writeBytes(audioBytes)
@@ -65,25 +86,35 @@ class EdgeTtsClient(
         }.getOrNull()
     }
 
+    private data class WsResult(
+        val audioBytes: ByteArray?,
+        val httpCode: Int? = null,
+        val serverDateHeader: String? = null,
+        val errorMessage: String? = null
+    )
+
     private suspend fun fetchViaWebSocket(
         text: String,
         voice: String,
         ratePercent: Int
-    ): ByteArray? = suspendCancellableCoroutine { cont ->
+    ): WsResult = suspendCancellableCoroutine { cont ->
         val connectionId = UUID.randomUUID().toString().replace("-", "")
-        val secMsGec = generateSecMsGec()
+        val secMsGec = EdgeTtsDrm.generateSecMsGecV2()
+        val muid = EdgeTtsDrm.generateMuid()
         val url = "wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1" +
-            "?TrustedClientToken=$TRUSTED_CLIENT_TOKEN" +
+            "?TrustedClientToken=${EdgeTtsDrm.TRUSTED_CLIENT_TOKEN}" +
+            "&ConnectionId=$connectionId" +
             "&Sec-MS-GEC=$secMsGec" +
-            "&Sec-MS-GEC-Version=$SEC_MS_GEC_VERSION" +
-            "&ConnectionId=$connectionId"
+            "&Sec-MS-GEC-Version=${EdgeTtsDrm.SEC_MS_GEC_VERSION}"
 
         val request = Request.Builder()
             .url(url)
-            .header("Origin", "chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold")
-            .header("User-Agent", USER_AGENT)
             .header("Pragma", "no-cache")
             .header("Cache-Control", "no-cache")
+            .header("Origin", "chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold")
+            .header("User-Agent", USER_AGENT)
+            .header("Accept-Language", "en-US,en;q=0.9")
+            .header("Cookie", "muid=$muid;")
             .build()
 
         val audioStream = ByteArrayOutputStream()
@@ -95,13 +126,14 @@ class EdgeTtsClient(
                 val configMsg = "X-Timestamp:$timestamp\r\n" +
                     "Content-Type:application/json; charset=utf-8\r\n" +
                     "Path:speech.config\r\n\r\n" +
-                    """{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":"false","wordBoundaryEnabled":"false"},"outputFormat":"audio-24khz-48kbitrate-mono-mp3"}}}}"""
+                    """{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":"false","wordBoundaryEnabled":"false"},"outputFormat":"audio-24khz-48kbitrate-mono-mp3"}}}}""" +
+                    "\r\n"
                 webSocket.send(configMsg)
 
                 val reqId = UUID.randomUUID().toString().replace("-", "")
                 val rateStr = if (ratePercent >= 0) "+${ratePercent}%" else "${ratePercent}%"
                 val escapedText = escapeXml(text)
-                val ssml = "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='vi-VN'>" +
+                val ssml = "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='en-US'>" +
                     "<voice name='$voice'>" +
                     "<prosody pitch='+0Hz' rate='$rateStr' volume='+0%'>$escapedText</prosody>" +
                     "</voice></speak>"
@@ -119,7 +151,10 @@ class EdgeTtsClient(
                     if (!completed) {
                         completed = true
                         webSocket.close(1000, "done")
-                        if (cont.isActive) cont.resume(audioStream.toByteArray())
+                        if (cont.isActive) {
+                            val data = audioStream.toByteArray()
+                            cont.resume(WsResult(audioBytes = data.takeIf { it.isNotEmpty() }))
+                        }
                     }
                 }
             }
@@ -137,7 +172,12 @@ class EdgeTtsClient(
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 if (!completed) {
                     completed = true
-                    if (cont.isActive) cont.resume(null)
+                    val code = response?.code
+                    val dateHdr = response?.header("Date")
+                    val err = if (code != null) "HTTP $code" else (t.javaClass.simpleName + ": " + (t.message ?: ""))
+                    if (cont.isActive) {
+                        cont.resume(WsResult(null, httpCode = code, serverDateHeader = dateHdr, errorMessage = err))
+                    }
                 }
             }
 
@@ -145,7 +185,14 @@ class EdgeTtsClient(
                 if (!completed) {
                     completed = true
                     val data = audioStream.toByteArray()
-                    if (cont.isActive) cont.resume(if (data.isNotEmpty()) data else null)
+                    if (cont.isActive) {
+                        cont.resume(
+                            WsResult(
+                                audioBytes = data.takeIf { it.isNotEmpty() },
+                                errorMessage = if (data.isEmpty()) "WS closed ($code)" else null
+                            )
+                        )
+                    }
                 }
             }
         }
@@ -162,16 +209,6 @@ class EdgeTtsClient(
         files.sortedBy { it.lastModified() }
             .take(files.size - 60)
             .forEach { it.delete() }
-    }
-
-    private fun generateSecMsGec(): String {
-        // Windows file time ticks (100ns intervals since 1601-01-01), rounded down to 5 minutes
-        val unixSeconds = System.currentTimeMillis() / 1000L
-        var ticks = (unixSeconds + 11_644_473_600L)
-        ticks -= (ticks % 300L)
-        ticks *= 10_000_000L
-        val strToHash = "$ticks$TRUSTED_CLIENT_TOKEN"
-        return sha256(strToHash).uppercase(Locale.US)
     }
 
     private fun formatJsTimestamp(): String {
@@ -193,9 +230,9 @@ class EdgeTtsClient(
     }
 
     companion object {
-        private const val TRUSTED_CLIENT_TOKEN = "6A5AA1D4EAFF4E9FB37E23D68491D6F4"
-        private const val SEC_MS_GEC_VERSION = "1-131.0.2903.51"
         private const val USER_AGENT =
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0"
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " +
+                "Chrome/${EdgeTtsDrm.CHROMIUM_MAJOR_VERSION}.0.0.0 Safari/537.36 " +
+                "Edg/${EdgeTtsDrm.CHROMIUM_MAJOR_VERSION}.0.0.0"
     }
 }

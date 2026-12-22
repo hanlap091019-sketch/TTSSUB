@@ -169,7 +169,8 @@ class TtsPlaybackEngine(
                 playMp3File(file, cue.durationMs)
             } else {
                 // Automatic graceful fallback to Android TTS
-                onStatusMessage("Edge TTS lỗi tạm -> dùng TTS máy")
+                val reason = edgeClient.lastError?.take(40)?.let { " ($it)" }.orEmpty()
+                onStatusMessage("Edge TTS lỗi$reason -> dùng TTS máy")
                 speakWithSystemTts(text)
             }
         }
