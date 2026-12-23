@@ -3,12 +3,14 @@ package com.subdub.player.tts
 import android.content.Context
 import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
+import java.util.Locale
 
 /**
  * Reliable Android TextToSpeech initializer:
  * - Prefers Google Speech Services ("com.google.android.tts") directly when installed,
  *   even if the OEM (Samsung/Xiaomi/TV Box) hasn't switched the default system TTS engine yet.
  * - Falls back seamlessly to the device's default TTS engine if Google TTS is unavailable.
+ * - Lists installed voices across all languages (prioritizing user's preferred language first).
  */
 object SystemTtsHelper {
 
@@ -21,10 +23,6 @@ object SystemTtsHelper {
         }.getOrDefault(false)
     }
 
-    /**
-     * Initializes TTS preferring Google Speech Services when installed, with automatic fallback
-     * to the system default engine. Calls [onResult] on the callback thread with (tts, engineName, ok).
-     */
     fun create(
         context: Context,
         onResult: (tts: TextToSpeech, engineLabel: String, success: Boolean) -> Unit
@@ -51,26 +49,35 @@ object SystemTtsHelper {
     ): TextToSpeech {
         lateinit var defaultTts: TextToSpeech
         defaultTts = TextToSpeech(appCtx) { status ->
-            onResult(defaultTts, "TTS mặc định", status == TextToSpeech.SUCCESS)
+            onResult(defaultTts, "System TTS", status == TextToSpeech.SUCCESS)
         }
         return defaultTts
     }
 
-    fun listVietnameseVoices(tts: TextToSpeech): List<Voice> {
-        runCatching { tts.setLanguage(java.util.Locale("vi", "VN")) }
+    fun listVoices(tts: TextToSpeech, primaryLangCode: String = "vi"): List<Voice> {
+        val prefLang = primaryLangCode.lowercase(Locale.US).substringBefore("-").substringBefore("_")
+        runCatching { tts.setLanguage(Locale(prefLang)) }
+        val sysLang = Locale.getDefault().language.lowercase(Locale.US)
         return runCatching {
             tts.voices
-                ?.filter { v ->
-                    val lang = v.locale?.language.orEmpty()
-                    lang.equals("vi", ignoreCase = true) ||
-                        lang.equals("vie", ignoreCase = true) ||
-                        v.name.startsWith("vi", ignoreCase = true)
-                }
+                ?.filter { !it.features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) }
                 ?.sortedWith(
-                    compareBy<Voice> { it.isNetworkConnectionRequired }
+                    compareBy<Voice> { v ->
+                        val lang = v.locale?.language?.lowercase(Locale.US).orEmpty()
+                        when (lang) {
+                            prefLang -> 0
+                            "vi" -> 1
+                            "en" -> 2
+                            sysLang -> 3
+                            else -> 4
+                        }
+                    }.thenBy { it.isNetworkConnectionRequired }
+                        .thenBy { it.locale?.toLanguageTag().orEmpty() }
                         .thenBy { it.name }
                 )
                 .orEmpty()
         }.getOrDefault(emptyList())
     }
+
+    fun listVietnameseVoices(tts: TextToSpeech): List<Voice> = listVoices(tts, "vi")
 }

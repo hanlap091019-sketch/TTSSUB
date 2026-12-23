@@ -12,6 +12,9 @@ import android.speech.tts.TextToSpeech
 import android.view.WindowManager
 import android.widget.SeekBar
 import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.os.LocaleListCompat
+import com.subdub.player.R
 import com.subdub.player.data.LanConfigServer
 import com.subdub.player.data.PrefsManager
 import com.subdub.player.databinding.DialogSettingsBinding
@@ -38,11 +41,74 @@ class SettingsDialog(
     private var testPlayer: MediaPlayer? = null
     private var previewSystemTts: TextToSpeech? = null
     private var previewSystemTtsReady = false
-    private var previewEngineLabel = "TTS máy"
+    private var previewEngineLabel = "System TTS"
 
-    private data class SystemVoiceItem(val name: String, val label: String)
+    private data class SystemVoiceItem(val name: String, val label: String, val langCode: String)
     private val systemVoices = mutableListOf<SystemVoiceItem>()
     private var selectedSystemVoiceName: String = ""
+    private var selectedEdgeVoice: String = PrefsManager.VOICE_HOAI_MY
+    private var selectedSubLangs: String = "VI,EN"
+    private var selectedGoogleTtsLang: String = "vi"
+
+    private val subLangPresets = listOf(
+        "VI,EN" to "🇻🇳 Vietnamese + 🇺🇸 English (VI,EN)",
+        "EN" to "🇺🇸 English only (EN)",
+        "VI" to "🇻🇳 Vietnamese only (VI)",
+        "ES,EN" to "🇪🇸 Spanish + English (ES,EN)",
+        "FR,EN" to "🇫🇷 French + English (FR,EN)",
+        "DE,EN" to "🇩🇪 German + English (DE,EN)",
+        "PT,EN" to "🇧🇷 Portuguese + English (PT,EN)",
+        "IT,EN" to "🇮🇹 Italian + English (IT,EN)",
+        "RU,EN" to "🇷🇺 Russian + English (RU,EN)",
+        "ID,EN" to "🇮🇩 Indonesian + English (ID,EN)",
+        "TH,EN" to "🇹🇭 Thai + English (TH,EN)",
+        "ZH,EN" to "🇨🇳 Chinese + English (ZH,EN)",
+        "KO,EN" to "🇰🇷 Korean + English (KO,EN)",
+        "JA,EN" to "🇯🇵 Japanese + English (JA,EN)",
+        "AR,EN" to "🇸🇦 Arabic + English (AR,EN)",
+        "HI,EN" to "🇮🇳 Hindi + English (HI,EN)"
+    )
+
+    private val edgeVoiceCatalog = listOf(
+        "vi-VN-HoaiMyNeural" to "🇻🇳 Hoài My (VN Female)",
+        "vi-VN-NamMinhNeural" to "🇻🇳 Nam Minh (VN Male)",
+        "en-US-EmmaMultilingualNeural" to "🇺🇸 Emma Multilingual (EN/Multi Female)",
+        "en-US-AndrewMultilingualNeural" to "🇺🇸 Andrew Multilingual (EN/Multi Male)",
+        "en-US-AriaNeural" to "🇺🇸 Aria (US Female)",
+        "en-US-GuyNeural" to "🇺🇸 Guy (US Male)",
+        "en-GB-SoniaNeural" to "🇬🇧 Sonia (UK Female)",
+        "en-GB-RyanNeural" to "🇬🇧 Ryan (UK Male)",
+        "es-ES-ElviraNeural" to "🇪🇸 Elvira (Spanish Female)",
+        "es-MX-DaliaNeural" to "🇲🇽 Dalia (Mexican Spanish Female)",
+        "fr-FR-DeniseNeural" to "🇫🇷 Denise (French Female)",
+        "de-DE-KatjaNeural" to "🇩🇪 Katja (German Female)",
+        "pt-BR-FranciscaNeural" to "🇧🇷 Francisca (Portuguese BR Female)",
+        "it-IT-ElsaNeural" to "🇮🇹 Elsa (Italian Female)",
+        "ru-RU-SvetlanaNeural" to "🇷🇺 Svetlana (Russian Female)",
+        "id-ID-GadisNeural" to "🇮🇩 Gadis (Indonesian Female)",
+        "th-TH-PremwadeeNeural" to "🇹🇭 Premwadee (Thai Female)",
+        "zh-CN-XiaoxiaoNeural" to "🇨🇳 Xiaoxiao (Chinese Female)",
+        "ko-KR-SunHiNeural" to "🇰🇷 Sun-Hi (Korean Female)",
+        "ja-JP-NanamiNeural" to "🇯🇵 Nanami (Japanese Female)",
+        "hi-IN-SwaraNeural" to "🇮🇳 Swara (Hindi Female)"
+    )
+
+    private val googleTtsLangCatalog = listOf(
+        "vi" to "🇻🇳 Vietnamese (vi)",
+        "en" to "🇺🇸 English (en)",
+        "es" to "🇪🇸 Spanish (es)",
+        "fr" to "🇫🇷 French (fr)",
+        "de" to "🇩🇪 German (de)",
+        "pt" to "🇧🇷 Portuguese (pt)",
+        "it" to "🇮🇹 Italian (it)",
+        "ru" to "🇷🇺 Russian (ru)",
+        "id" to "🇮🇩 Indonesian (id)",
+        "th" to "🇹🇭 Thai (th)",
+        "zh-CN" to "🇨🇳 Chinese (zh-CN)",
+        "ko" to "🇰🇷 Korean (ko)",
+        "ja" to "🇯🇵 Japanese (ja)",
+        "hi" to "🇮🇳 Hindi (hi)"
+    )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -65,18 +131,23 @@ class SettingsDialog(
         }
         val lanUrl = lanServer?.start()
         binding.tvLanConfigUrl.text = if (!lanUrl.isNullOrBlank()) {
-            "Nhập Key từ ĐT (cùng Wi-Fi):\nMở trình duyệt → $lanUrl"
+            context.getString(R.string.settings_lan_ready, lanUrl)
         } else {
-            "Không mở được cổng Wi-Fi (hãy kiểm tra kết nối mạng)."
+            context.getString(R.string.settings_lan_failed)
         }
 
         selectedSystemVoiceName = prefs.systemTtsVoice
+        selectedEdgeVoice = prefs.edgeVoice
+        selectedSubLangs = prefs.preferredSubLanguages
+        selectedGoogleTtsLang = prefs.googleTtsLang
         loadPrefsIntoUi()
         initSystemTtsVoiceDiscovery()
 
-        binding.btnPickSystemVoice.setOnClickListener {
-            openSystemVoicePickerDialog()
-        }
+        binding.btnPickAppLanguage.setOnClickListener { openAppLanguageDialog() }
+        binding.btnPickSubLanguages.setOnClickListener { openSubLanguagePickerDialog() }
+        binding.btnPickEdgeVoice.setOnClickListener { openEdgeVoicePickerDialog() }
+        binding.btnPickGoogleTtsLang.setOnClickListener { openGoogleTtsLangPickerDialog() }
+        binding.btnPickSystemVoice.setOnClickListener { openSystemVoicePickerDialog() }
 
         binding.btnOpenTtsSettings.setOnClickListener {
             val opened = runCatching {
@@ -92,38 +163,35 @@ class SettingsDialog(
                     )
                 }
             }
-            binding.tvTestVoiceStatus.text =
-                "Trong Cài đặt TTS máy: chọn Google Speech -> bấm bánh răng -> Cài đặt dữ liệu giọng nói -> Tiếng Việt!"
         }
 
         binding.btnTestVoice.setOnClickListener {
-            val testText = "Xin chào, giọng đọc tiếng Việt đang hoạt động rất mượt mà."
             val checkedId = binding.rgVoice.checkedRadioButtonId
-
             if (checkedId == binding.rbSystemTts.id) {
-                speakSystemTtsSample(selectedSystemVoiceName, testText)
+                val chosenLang = systemVoices.firstOrNull { it.name == selectedSystemVoiceName }?.langCode ?: "vi"
+                speakSystemTtsSample(selectedSystemVoiceName, sampleTextForLang(chosenLang))
                 return@setOnClickListener
             }
 
             val isGoogle = checkedId == binding.rbGoogleBac.id
-            val selectedVoice = if (checkedId == binding.rbNamMinh.id) {
-                PrefsManager.VOICE_NAM_MINH
+            val testText = if (isGoogle) {
+                sampleTextForLang(selectedGoogleTtsLang)
             } else {
-                PrefsManager.VOICE_HOAI_MY
+                sampleTextForLang(selectedEdgeVoice.substringBefore("-"))
             }
-            val label = if (isGoogle) "Google Translate TTS" else "Edge AI ($selectedVoice)"
+            val label = if (isGoogle) "Google TTS ($selectedGoogleTtsLang)" else "Edge AI ($selectedEdgeVoice)"
 
             binding.btnTestVoice.isEnabled = false
-            binding.tvTestVoiceStatus.text = "Đang kết nối $label..."
+            binding.tvTestVoiceStatus.text = "Testing $label..."
             dialogScope.launch {
                 val client = EdgeTtsClient(context.cacheDir)
                 val (file, errMsg) = try {
                     val f = if (isGoogle) {
-                        client.synthesizeViaGoogleFallback(testText, "vi")
+                        client.synthesizeViaGoogleFallback(testText, selectedGoogleTtsLang)
                     } else {
                         client.synthesizeToFile(
                             text = testText,
-                            voice = selectedVoice,
+                            voice = selectedEdgeVoice,
                             ratePercent = 5
                         )
                     }
@@ -133,7 +201,7 @@ class SettingsDialog(
                 }
                 binding.btnTestVoice.isEnabled = true
                 if (file != null && file.exists()) {
-                    binding.tvTestVoiceStatus.text = "OK! Đang phát thử $label..."
+                    binding.tvTestVoiceStatus.text = "OK! Playing $label..."
                     runCatching {
                         testPlayer?.release()
                         testPlayer = MediaPlayer().apply {
@@ -149,22 +217,22 @@ class SettingsDialog(
                             setOnCompletionListener {
                                 it.release()
                                 if (testPlayer === it) testPlayer = null
-                                binding.tvTestVoiceStatus.text = "$label hoạt động tốt!"
+                                binding.tvTestVoiceStatus.text = "✓ $label OK!"
                             }
                             start()
                         }
                     }.onFailure { e ->
-                        binding.tvTestVoiceStatus.text = "Lỗi phát MP3: ${e.message}"
+                        binding.tvTestVoiceStatus.text = "Audio error: ${e.message}"
                     }
                 } else {
-                    binding.tvTestVoiceStatus.text = "Lỗi: ${errMsg ?: "Không rõ"}"
+                    binding.tvTestVoiceStatus.text = "Error: ${errMsg ?: "unknown"}"
                 }
             }
         }
 
         binding.seekDuck.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                binding.tvDuckLabel.text = "Âm lượng phim khi AI nói (Ducking): $progress%"
+                binding.tvDuckLabel.text = context.getString(R.string.settings_duck_label, progress)
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) {}
@@ -173,7 +241,7 @@ class SettingsDialog(
         binding.seekRate.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
                 val rate = 0.75f + progress / 100f
-                binding.tvRateLabel.text = String.format(Locale.US, "Tốc độ đọc cơ bản: %.2fx", rate)
+                binding.tvRateLabel.text = context.getString(R.string.settings_rate_label, rate)
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) {}
@@ -182,22 +250,14 @@ class SettingsDialog(
         binding.btnCancelSettings.setOnClickListener { dismiss() }
         binding.btnSaveSettings.setOnClickListener {
             when (binding.rgVoice.checkedRadioButtonId) {
-                binding.rbSystemTts.id -> {
-                    prefs.ttsEngine = "system"
-                }
-                binding.rbGoogleBac.id -> {
-                    prefs.ttsEngine = "google"
-                }
-                binding.rbNamMinh.id -> {
-                    prefs.ttsEngine = "edge"
-                    prefs.edgeVoice = PrefsManager.VOICE_NAM_MINH
-                }
-                else -> {
-                    prefs.ttsEngine = "edge"
-                    prefs.edgeVoice = PrefsManager.VOICE_HOAI_MY
-                }
+                binding.rbSystemTts.id -> prefs.ttsEngine = "system"
+                binding.rbGoogleBac.id -> prefs.ttsEngine = "google"
+                else -> prefs.ttsEngine = "edge"
             }
 
+            prefs.edgeVoice = selectedEdgeVoice
+            prefs.googleTtsLang = selectedGoogleTtsLang
+            prefs.preferredSubLanguages = selectedSubLangs
             prefs.systemTtsVoice = selectedSystemVoiceName
             prefs.duckVolume = binding.seekDuck.progress / 100f
             prefs.baseSpeechRate = 0.75f + binding.seekRate.progress / 100f
@@ -213,6 +273,120 @@ class SettingsDialog(
         }
     }
 
+    private fun sampleTextForLang(langCode: String): String {
+        val code = langCode.lowercase(Locale.US).substringBefore("-").substringBefore("_")
+        return when (code) {
+            "vi" -> context.getString(R.string.sample_tts_vi)
+            "es" -> "Hola, la voz de inteligencia artificial funciona muy bien."
+            "fr" -> "Bonjour, la voix IA fonctionne parfaitement."
+            "de" -> "Hallo, die KI-Stimme funktioniert einwandfrei."
+            "pt" -> "Olá, a voz de inteligência artificial está funcionando muito bem."
+            "it" -> "Ciao, la voce AI funziona perfettamente."
+            "ru" -> "Привет, голосовой синтезатор работает отлично."
+            "id" -> "Halo, suara AI berjalan dengan sangat lancar."
+            "th" -> "สวัสดี เสียง AI กำลังทำงานอย่างราบรื่น"
+            "zh" -> "你好，AI语音配音运行非常流畅。"
+            "ko" -> "안녕하세요, AI 음성 더빙이 부드럽게 작동하고 있습니다."
+            "ja" -> "こんにちは、AI音声吹き替えはスムーズに動作しています。"
+            else -> context.getString(R.string.sample_tts_en)
+        }
+    }
+
+    private fun openAppLanguageDialog() {
+        val currentTags = AppCompatDelegate.getApplicationLocales().toLanguageTags()
+        val checkedIdx = when {
+            currentTags.startsWith("en") -> 1
+            currentTags.startsWith("vi") -> 2
+            else -> 0
+        }
+        val labels = arrayOf(
+            context.getString(R.string.lang_auto),
+            context.getString(R.string.lang_english),
+            context.getString(R.string.lang_vietnamese)
+        )
+        AlertDialog.Builder(context)
+            .setTitle(R.string.lang_dialog_title)
+            .setSingleChoiceItems(labels, checkedIdx) { dialog, which ->
+                val locales = when (which) {
+                    1 -> LocaleListCompat.forLanguageTags("en")
+                    2 -> LocaleListCompat.forLanguageTags("vi")
+                    else -> LocaleListCompat.getEmptyLocaleList()
+                }
+                AppCompatDelegate.setApplicationLocales(locales)
+                dialog.dismiss()
+                dismiss()
+            }
+            .setNegativeButton(R.string.btn_close, null)
+            .show()
+    }
+
+    private fun openSubLanguagePickerDialog() {
+        val labels = subLangPresets.map { it.second }.toTypedArray()
+        val currentIdx = subLangPresets.indexOfFirst { it.first.equals(selectedSubLangs, ignoreCase = true) }
+            .coerceAtLeast(0)
+        AlertDialog.Builder(context)
+            .setTitle(R.string.settings_sub_lang_label)
+            .setSingleChoiceItems(labels, currentIdx) { dialog, which ->
+                selectedSubLangs = subLangPresets[which].first
+                updatePickerLabels()
+                dialog.dismiss()
+            }
+            .setNegativeButton(R.string.btn_close, null)
+            .show()
+    }
+
+    private fun openEdgeVoicePickerDialog() {
+        val labels = edgeVoiceCatalog.map { it.second }.toTypedArray()
+        val currentIdx = edgeVoiceCatalog.indexOfFirst { it.first == selectedEdgeVoice }.coerceAtLeast(0)
+        AlertDialog.Builder(context)
+            .setTitle("Microsoft Edge Neural Voices")
+            .setSingleChoiceItems(labels, currentIdx) { dialog, which ->
+                selectedEdgeVoice = edgeVoiceCatalog[which].first
+                binding.rbEdgeAi.isChecked = true
+                updatePickerLabels()
+                dialog.dismiss()
+            }
+            .setNegativeButton(R.string.btn_close, null)
+            .show()
+    }
+
+    private fun openGoogleTtsLangPickerDialog() {
+        val labels = googleTtsLangCatalog.map { it.second }.toTypedArray()
+        val currentIdx = googleTtsLangCatalog.indexOfFirst { it.first.equals(selectedGoogleTtsLang, ignoreCase = true) }
+            .coerceAtLeast(0)
+        AlertDialog.Builder(context)
+            .setTitle("Google Translate TTS Language")
+            .setSingleChoiceItems(labels, currentIdx) { dialog, which ->
+                selectedGoogleTtsLang = googleTtsLangCatalog[which].first
+                binding.rbGoogleBac.isChecked = true
+                updatePickerLabels()
+                dialog.dismiss()
+            }
+            .setNegativeButton(R.string.btn_close, null)
+            .show()
+    }
+
+    private fun updatePickerLabels() {
+        val currentTags = AppCompatDelegate.getApplicationLocales().toLanguageTags()
+        val appLangLabel = when {
+            currentTags.startsWith("en") -> context.getString(R.string.lang_english)
+            currentTags.startsWith("vi") -> context.getString(R.string.lang_vietnamese)
+            else -> context.getString(R.string.lang_auto)
+        }
+        binding.btnPickAppLanguage.text = "🌐 $appLangLabel  ▾"
+
+        val subPresetLabel = subLangPresets.firstOrNull { it.first.equals(selectedSubLangs, ignoreCase = true) }?.second
+            ?: selectedSubLangs
+        binding.btnPickSubLanguages.text = "$subPresetLabel  ▾"
+
+        val edgeLabel = edgeVoiceCatalog.firstOrNull { it.first == selectedEdgeVoice }?.second ?: selectedEdgeVoice
+        binding.btnPickEdgeVoice.text = context.getString(R.string.settings_edge_voice_btn, edgeLabel)
+
+        val gLangLabel = googleTtsLangCatalog.firstOrNull { it.first.equals(selectedGoogleTtsLang, ignoreCase = true) }?.second
+            ?: selectedGoogleTtsLang
+        binding.btnPickGoogleTtsLang.text = context.getString(R.string.settings_gtts_lang_btn, gLangLabel)
+    }
+
     private fun initSystemTtsVoiceDiscovery() {
         previewSystemTts = SystemTtsHelper.create(context) { tts, engineLabel, success ->
             previewSystemTts = tts
@@ -222,7 +396,6 @@ class SettingsDialog(
             binding.root.post {
                 if (!isShowing) return@post
                 refreshSystemVoiceList(announceStatus = true)
-                // Some Google Speech builds finish populating voices ~500ms after setLanguage
                 if (success && systemVoices.size <= 1) {
                     dialogScope.launch {
                         delay(650L)
@@ -235,150 +408,143 @@ class SettingsDialog(
 
     private fun refreshSystemVoiceList(announceStatus: Boolean) {
         val tts = previewSystemTts
-        val viVoices = if (tts != null && previewSystemTtsReady) {
-            SystemTtsHelper.listVietnameseVoices(tts)
+        val primaryLang = selectedSubLangs.substringBefore(",").lowercase(Locale.US).ifBlank { "vi" }
+        val voices = if (tts != null && previewSystemTtsReady) {
+            SystemTtsHelper.listVoices(tts, primaryLang)
         } else {
             emptyList()
         }
 
         systemVoices.clear()
-        systemVoices.add(SystemVoiceItem("", "$previewEngineLabel: Mặc định Tiếng Việt"))
-        viVoices.forEachIndexed { index, v ->
-            val shortCode = v.name
+        systemVoices.add(SystemVoiceItem("", "$previewEngineLabel: Default", primaryLang))
+        voices.forEachIndexed { index, v ->
+            val tag = v.locale?.toLanguageTag().orEmpty()
+            val shortName = v.name
                 .removePrefix("vi-vn-x-")
-                .removePrefix("vi-VN-")
+                .removePrefix("en-us-x-")
+                .removePrefix("en-gb-x-")
             val mode = if (v.isNetworkConnectionRequired) "Online" else "Offline"
             systemVoices.add(
                 SystemVoiceItem(
                     name = v.name,
-                    label = "Giọng #${index + 1} ($shortCode • $mode)"
+                    label = "#${index + 1} [$tag] $shortName • $mode",
+                    langCode = v.locale?.language ?: primaryLang
                 )
             )
         }
 
-        updateSystemVoiceButtonLabel(viVoices.size)
+        updateSystemVoiceButtonLabel(voices.size)
         if (announceStatus) {
             binding.tvTestVoiceStatus.text = when {
-                !previewSystemTtsReady ->
-                    "Chưa kết nối được TTS máy -> bấm [⚙ Cài đặt TTS máy] chọn Google Speech."
-                viVoices.isEmpty() ->
-                    "$previewEngineLabel chưa có danh sách giọng Việt phụ -> bấm [⚙ Cài đặt TTS máy] tải gói Tiếng Việt."
-                else ->
-                    "$previewEngineLabel: có ${viVoices.size} giọng Tiếng Việt! Bấm nút chọn giọng ở trên để nghe thử từng giọng."
+                !previewSystemTtsReady -> "$previewEngineLabel not ready — open Android TTS Settings."
+                voices.isEmpty() -> "$previewEngineLabel: no installed voices found."
+                else -> "$previewEngineLabel: ${voices.size} voices ready."
             }
         }
     }
 
     private fun updateSystemVoiceButtonLabel(voiceCount: Int) {
         val currentLabel = systemVoices.firstOrNull { it.name == selectedSystemVoiceName }?.label
-            ?: if (selectedSystemVoiceName.isNotBlank()) selectedSystemVoiceName else "$previewEngineLabel: Mặc định Tiếng Việt"
-        val countHint = if (voiceCount > 0) " [$voiceCount giọng]" else ""
+            ?: if (selectedSystemVoiceName.isNotBlank()) selectedSystemVoiceName else "$previewEngineLabel: Default"
+        val countHint = if (voiceCount > 0) " [$voiceCount]" else ""
         binding.btnPickSystemVoice.text = "🎙 $currentLabel$countHint  ▾"
     }
 
     private fun openSystemVoicePickerDialog() {
         refreshSystemVoiceList(announceStatus = false)
-        if (!previewSystemTtsReady) {
-            binding.tvTestVoiceStatus.text = "TTS máy chưa sẵn sàng — hãy bấm [⚙ Cài đặt TTS máy] trước."
-            return
-        }
-        if (systemVoices.size <= 1) {
-            binding.tvTestVoiceStatus.text =
-                "$previewEngineLabel chỉ có 1 giọng mặc định. Vào [⚙ Cài đặt TTS máy] -> Cài đặt dữ liệu giọng nói -> Tiếng Việt để tải thêm giọng Bắc/Nam!"
+        if (!previewSystemTtsReady || systemVoices.size <= 1) {
+            binding.tvTestVoiceStatus.text = "$previewEngineLabel: open Android TTS Settings to install voice data."
             return
         }
 
         val labels = systemVoices.map { it.label }.toTypedArray()
-        var checkedIdx = systemVoices.indexOfFirst { it.name == selectedSystemVoiceName }.coerceAtLeast(0)
+        var chosenIdx = systemVoices.indexOfFirst { it.name == selectedSystemVoiceName }.coerceAtLeast(0)
 
         AlertDialog.Builder(context)
-            .setTitle("Chọn giọng $previewEngineLabel (bấm để nghe thử)")
-            .setSingleChoiceItems(labels, checkedIdx) { _, which ->
-                checkedIdx = which
-                val item = systemVoices[which]
-                selectedSystemVoiceName = item.name
+            .setTitle("$previewEngineLabel (${systemVoices.size - 1} voices)")
+            .setSingleChoiceItems(labels, chosenIdx) { _, which ->
+                chosenIdx = which
+                val picked = systemVoices[which]
+                selectedSystemVoiceName = picked.name
                 binding.rbSystemTts.isChecked = true
                 updateSystemVoiceButtonLabel(systemVoices.size - 1)
-                speakSystemTtsSample(
-                    item.name,
-                    "Xin chào, đây là giọng tiếng Việt số ${if (which == 0) "mặc định" else which}."
-                )
+                speakSystemTtsSample(picked.name, sampleTextForLang(picked.langCode))
             }
-            .setPositiveButton("Chọn giọng này") { dialog, _ ->
-                val item = systemVoices.getOrNull(checkedIdx)
-                if (item != null) {
-                    selectedSystemVoiceName = item.name
-                    binding.rbSystemTts.isChecked = true
-                    updateSystemVoiceButtonLabel(systemVoices.size - 1)
-                }
+            .setPositiveButton(R.string.btn_ok) { dialog, _ ->
+                selectedSystemVoiceName = systemVoices[chosenIdx].name
+                binding.rbSystemTts.isChecked = true
+                updateSystemVoiceButtonLabel(systemVoices.size - 1)
                 dialog.dismiss()
             }
-            .setNegativeButton("Đóng", null)
+            .setNegativeButton(R.string.btn_close, null)
             .show()
     }
 
-    private fun speakSystemTtsSample(voiceName: String, testText: String) {
+    private fun speakSystemTtsSample(voiceName: String, text: String) {
         val tts = previewSystemTts
         if (tts == null || !previewSystemTtsReady) {
-            binding.tvTestVoiceStatus.text = "TTS máy chưa kết nối được — hãy bấm [⚙ Cài đặt TTS máy]."
+            binding.tvTestVoiceStatus.text = "Device TTS not ready."
             return
         }
-        if (voiceName.isNotBlank()) {
-            val matched = runCatching { tts.voices?.firstOrNull { it.name == voiceName } }.getOrNull()
-            if (matched != null) {
-                tts.voice = matched
-            } else {
-                tts.setLanguage(Locale("vi", "VN"))
-            }
+        val matched = if (voiceName.isNotBlank()) {
+            runCatching { tts.voices?.firstOrNull { it.name == voiceName } }.getOrNull()
         } else {
-            tts.setLanguage(Locale("vi", "VN"))
+            null
         }
-        val rate = 0.75f + binding.seekRate.progress / 100f
-        tts.setSpeechRate(rate.coerceIn(0.75f, 1.6f))
-        val rc = tts.speak(testText, TextToSpeech.QUEUE_FLUSH, null, UUID.randomUUID().toString())
-        val label = systemVoices.firstOrNull { it.name == voiceName }?.label ?: previewEngineLabel
-        binding.tvTestVoiceStatus.text = if (rc == TextToSpeech.SUCCESS) {
-            "Đang đọc thử: $label"
+        if (matched != null) {
+            tts.voice = matched
         } else {
-            "Lỗi gọi $previewEngineLabel (code $rc) — kiểm tra [⚙ Cài đặt TTS máy]"
+            tts.setLanguage(Locale.getDefault())
         }
+        tts.setSpeechRate(0.75f + binding.seekRate.progress / 100f)
+        tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, UUID.randomUUID().toString())
+        val label = systemVoices.firstOrNull { it.name == voiceName }?.label ?: "$previewEngineLabel"
+        binding.tvTestVoiceStatus.text = "🔊 $label"
     }
 
     private fun loadPrefsIntoUi() {
-        selectedSystemVoiceName = prefs.systemTtsVoice
-        when {
-            prefs.ttsEngine == "system" -> binding.rbSystemTts.isChecked = true
-            prefs.ttsEngine == "google" -> binding.rbGoogleBac.isChecked = true
-            prefs.edgeVoice == PrefsManager.VOICE_NAM_MINH -> binding.rbNamMinh.isChecked = true
-            else -> binding.rbHoaiMy.isChecked = true
+        when (prefs.ttsEngine) {
+            "system" -> binding.rbSystemTts.isChecked = true
+            "google" -> binding.rbGoogleBac.isChecked = true
+            else -> binding.rbEdgeAi.isChecked = true
         }
+        selectedEdgeVoice = prefs.edgeVoice
+        selectedSubLangs = prefs.preferredSubLanguages
+        selectedGoogleTtsLang = prefs.googleTtsLang
+        selectedSystemVoiceName = prefs.systemTtsVoice
+        updatePickerLabels()
         updateSystemVoiceButtonLabel((systemVoices.size - 1).coerceAtLeast(0))
 
-        val duckPct = (prefs.duckVolume * 100).toInt().coerceIn(0, 100)
+        val duckPct = (prefs.duckVolume * 100f).toInt().coerceIn(0, 100)
         binding.seekDuck.progress = duckPct
-        binding.tvDuckLabel.text = "Âm lượng phim khi AI nói (Ducking): $duckPct%"
+        binding.tvDuckLabel.text = context.getString(R.string.settings_duck_label, duckPct)
 
         val rateProgress = ((prefs.baseSpeechRate - 0.75f) * 100f).toInt().coerceIn(0, 85)
         binding.seekRate.progress = rateProgress
-        binding.tvRateLabel.text = String.format(Locale.US, "Tốc độ đọc cơ bản: %.2fx", prefs.baseSpeechRate)
+        binding.tvRateLabel.text = context.getString(R.string.settings_rate_label, prefs.baseSpeechRate)
 
         binding.cbAutoSearch.isChecked = prefs.autoSearchSub
         binding.cbShowSubText.isChecked = prefs.showSubtitleText
-
         binding.etSubDlKey.setText(prefs.subDlApiKey)
         binding.etSubSourceKey.setText(prefs.subSourceApiKey)
         binding.etOpenSubKey.setText(prefs.openSubtitlesApiKey)
         binding.etGeminiKey.setText(prefs.geminiApiKey)
     }
 
-    override fun onStop() {
-        super.onStop()
-        runCatching { testPlayer?.release() }
+    override fun dismiss() {
+        lanServer?.stop()
+        lanServer = null
+        runCatching {
+            testPlayer?.stop()
+            testPlayer?.release()
+        }
         testPlayer = null
-        runCatching { previewSystemTts?.shutdown() }
+        runCatching {
+            previewSystemTts?.stop()
+            previewSystemTts?.shutdown()
+        }
         previewSystemTts = null
         dialogScope.cancel()
-        lanServer?.release()
-        lanServer = null
+        super.dismiss()
     }
 }

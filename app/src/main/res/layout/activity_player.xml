@@ -147,7 +147,7 @@
                 android:minWidth="0dp"
                 android:paddingStart="12dp"
                 android:paddingEnd="12dp"
-                android:text="← Thoát"
+                android:text="@string/btn_back"
                 android:textAllCaps="false"
                 android:textColor="@color/text_primary"
                 android:textSize="12sp" />
@@ -178,7 +178,7 @@
                     android:ellipsize="end"
                     android:maxWidth="230dp"
                     android:singleLine="true"
-                    android:text="Sub: Chưa có"
+                    android:text="@string/sub_status_none"
                     android:textColor="@color/text_secondary"
                     android:textSize="12sp"
                     android:textStyle="bold" />
@@ -187,7 +187,7 @@
                     android:id="@+id/tvSubOffsetInfo"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Lệch: +0.0s"
+                    android:text="0.0s"
                     android:textColor="@color/accent_warm"
                     android:textSize="12sp" />
             </LinearLayout>
@@ -303,7 +303,7 @@
                         android:minWidth="0dp"
                         android:paddingStart="12dp"
                         android:paddingEnd="12dp"
-                        android:text="AI Đọc: BẬT"
+                        android:text="@string/btn_ai_on"
                         android:textAllCaps="false"
                         android:textColor="@color/accent"
                         android:textSize="12sp"
@@ -319,7 +319,7 @@
                         android:minWidth="0dp"
                         android:paddingStart="12dp"
                         android:paddingEnd="12dp"
-                        android:text="Server"
+                        android:text="@string/btn_server"
                         android:textAllCaps="false"
                         android:textColor="@color/accent_warm"
                         android:textSize="12sp"
@@ -335,7 +335,7 @@
                         android:minWidth="0dp"
                         android:paddingStart="12dp"
                         android:paddingEnd="12dp"
-                        android:text="Tìm Sub"
+                        android:text="@string/btn_search_sub"
                         android:textAllCaps="false"
                         android:textColor="@color/text_primary"
                         android:textSize="12sp" />
@@ -350,7 +350,7 @@
                         android:minWidth="0dp"
                         android:paddingStart="10dp"
                         android:paddingEnd="10dp"
-                        android:text="SRT: Chưa có"
+                        android:text="@string/srt_none"
                         android:textAllCaps="false"
                         android:textColor="@color/text_secondary"
                         android:textSize="12sp"
@@ -396,7 +396,7 @@
                         android:minWidth="0dp"
                         android:paddingStart="12dp"
                         android:paddingEnd="12dp"
-                        android:text="Chỉnh Sub"
+                        android:text="@string/btn_sub_style"
                         android:textAllCaps="false"
                         android:textColor="@color/accent"
                         android:textSize="12sp" />
@@ -411,7 +411,7 @@
                         android:minWidth="0dp"
                         android:paddingStart="12dp"
                         android:paddingEnd="12dp"
-                        android:text="Màn hình TV"
+                        android:text="@string/btn_display_fix"
                         android:textAllCaps="false"
                         android:textColor="@color/success"
                         android:textSize="12sp" />
@@ -426,7 +426,7 @@
                         android:minWidth="0dp"
                         android:paddingStart="12dp"
                         android:paddingEnd="12dp"
-                        android:text="Cài đặt"
+                        android:text="@string/btn_player_settings"
                         android:textAllCaps="false"
                         android:textColor="@color/text_primary"
                         android:textSize="12sp" />

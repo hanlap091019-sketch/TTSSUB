@@ -10,7 +10,10 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.os.LocaleListCompat
 import com.subdub.player.BuildConfig
+import com.subdub.player.R
 import com.subdub.player.data.PrefsManager
 import com.subdub.player.data.WatchHistoryItem
 import com.subdub.player.databinding.ActivityMainBinding
@@ -47,17 +50,25 @@ class MainActivity : AppCompatActivity() {
 
         prefs = PrefsManager(this)
 
-        binding.tvVersionInfo.text =
-            "Phiên bản: v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})  •  ID: ${BuildConfig.APPLICATION_ID}"
+        binding.tvVersionInfo.text = getString(
+            R.string.main_version_info,
+            BuildConfig.VERSION_NAME,
+            BuildConfig.VERSION_CODE,
+            BuildConfig.APPLICATION_ID
+        )
 
         if (prefs.lastUrl.isNotBlank()) {
             binding.etStreamUrl.setText(prefs.lastUrl)
         }
 
+        binding.btnAppLanguage.setOnClickListener {
+            showLanguagePickerDialog()
+        }
+
         binding.btnPlayUrl.setOnClickListener {
             val url = binding.etStreamUrl.text.toString().trim()
             if (url.isEmpty()) {
-                Toast.makeText(this, "Vui lòng dán link stream trước!", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, getString(R.string.toast_enter_url), Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
             prefs.lastUrl = url
@@ -85,29 +96,50 @@ class MainActivity : AppCompatActivity() {
         binding.btnClearHistory.setOnClickListener {
             if (prefs.getWatchHistory().isEmpty()) return@setOnClickListener
             AlertDialog.Builder(this)
-                .setTitle("Xóa toàn bộ lịch sử?")
-                .setMessage("Bạn có chắc muốn xóa tất cả link & file đã xem gần đây không?")
-                .setPositiveButton("Xóa hết") { _, _ ->
+                .setTitle(R.string.history_clear_title)
+                .setMessage(R.string.history_clear_msg)
+                .setPositiveButton(R.string.btn_clear_confirm) { _, _ ->
                     prefs.clearWatchHistory()
                     renderWatchHistory()
                 }
-                .setNegativeButton("Hủy", null)
+                .setNegativeButton(R.string.btn_cancel, null)
                 .show()
         }
 
         binding.btnOpenSubGuide.setOnClickListener {
             AlertDialog.Builder(this)
-                .setTitle("Mẹo Fix TV bị 3:2, kéo ngang & lệch phải")
-                .setMessage(
-                    "Khi mở video trong SubDub Player:\n\n" +
-                        "1. Bấm phím OK / Chạm màn hình -> chọn [Màn hình TV].\n" +
-                        "2. Nếu phim 16:9 bị ép thành 3:2 -> bấm [Khóa chuẩn 16:9].\n" +
-                        "3. Nếu hình bị kéo ngang / tràn cạnh phải -> bấm [Fix kéo ngang] hoặc [Fix lệch phải].\n" +
-                        "4. Bấm [Lưu & Đóng] -> App sẽ tự động nhớ cài đặt này cho mọi phim sau!"
-                )
-                .setPositiveButton("Đã hiểu", null)
+                .setTitle(R.string.tv_guide_title)
+                .setMessage(R.string.tv_guide_body)
+                .setPositiveButton(R.string.btn_ok, null)
                 .show()
         }
+    }
+
+    private fun showLanguagePickerDialog() {
+        val currentTags = AppCompatDelegate.getApplicationLocales().toLanguageTags()
+        val checkedIdx = when {
+            currentTags.startsWith("en") -> 1
+            currentTags.startsWith("vi") -> 2
+            else -> 0
+        }
+        val labels = arrayOf(
+            getString(R.string.lang_auto),
+            getString(R.string.lang_english),
+            getString(R.string.lang_vietnamese)
+        )
+        AlertDialog.Builder(this)
+            .setTitle(R.string.lang_dialog_title)
+            .setSingleChoiceItems(labels, checkedIdx) { dialog, which ->
+                val locales = when (which) {
+                    1 -> LocaleListCompat.forLanguageTags("en")
+                    2 -> LocaleListCompat.forLanguageTags("vi")
+                    else -> LocaleListCompat.getEmptyLocaleList()
+                }
+                AppCompatDelegate.setApplicationLocales(locales)
+                dialog.dismiss()
+            }
+            .setNegativeButton(R.string.btn_close, null)
+            .show()
     }
 
     override fun onResume() {
@@ -132,11 +164,15 @@ class MainActivity : AppCompatActivity() {
         for (item in items) {
             val rowBinding = ItemWatchHistoryBinding.inflate(inflater, binding.historyContainer, false)
             rowBinding.tvHistoryTitle.text = item.title
-            val kindTag = if (item.isLocalFile) "📂 File máy" else "🌐 Stream"
+            val kindTag = if (item.isLocalFile) {
+                getString(R.string.history_kind_local)
+            } else {
+                getString(R.string.history_kind_stream)
+            }
             val progressTag = if (item.positionMs > 3000L) {
                 val posStr = formatTime(item.positionMs)
                 val durStr = if (item.durationMs > 0L) " / ${formatTime(item.durationMs)}" else ""
-                " • ▶ Xem tiếp $posStr$durStr"
+                getString(R.string.history_resume_tag, posStr, durStr)
             } else {
                 ""
             }
@@ -144,14 +180,14 @@ class MainActivity : AppCompatActivity() {
             rowBinding.tvHistoryMeta.text = "$kindTag • $timeStr$progressTag"
 
             if (item.subtitleLabel.isNotBlank()) {
-                rowBinding.tvHistorySub.text = "💬 Sub lần trước: ${item.subtitleLabel}"
+                rowBinding.tvHistorySub.text = getString(R.string.history_last_sub, item.subtitleLabel)
                 rowBinding.tvHistorySub.visibility = View.VISIBLE
             } else if (item.subtitleQuery.isNotBlank()) {
                 val se = buildString {
                     if (item.subtitleSeason.isNotBlank()) append(" S${item.subtitleSeason}")
                     if (item.subtitleEpisode.isNotBlank()) append(" E${item.subtitleEpisode}")
                 }
-                rowBinding.tvHistorySub.text = "🔍 Từ khóa sub: ${item.subtitleQuery}$se"
+                rowBinding.tvHistorySub.text = getString(R.string.history_sub_query, "${item.subtitleQuery}$se")
                 rowBinding.tvHistorySub.visibility = View.VISIBLE
             } else {
                 rowBinding.tvHistorySub.visibility = View.GONE

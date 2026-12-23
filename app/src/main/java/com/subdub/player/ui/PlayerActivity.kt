@@ -611,7 +611,7 @@ class PlayerActivity : AppCompatActivity() {
                                     exo.seekTo(target)
                                 }
                                 ttsEngine.prewarmFrom(subtitleCues, target, subtitleOffsetMs)
-                                showBadge("▶ Xem tiếp từ ${formatTime(target)}")
+                                showBadge(getString(R.string.badge_resumed_from, formatTime(target)))
                             }
                         }
                     }
@@ -965,7 +965,7 @@ class PlayerActivity : AppCompatActivity() {
                             lp.screenBrightness = newBright
                             window.attributes = lp
                             val pct = (newBright * 100f).roundToInt()
-                            showGestureHud("☀ Độ sáng: $pct%")
+                            showGestureHud(getString(R.string.hud_brightness, pct))
                         }
 
                         GestureMode.VOLUME -> {
@@ -975,7 +975,7 @@ class PlayerActivity : AppCompatActivity() {
                                 .coerceIn(0, gestureMaxVolume)
                             audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, targetVol, 0)
                             val pct = ((targetVol.toFloat() / gestureMaxVolume) * 100f).roundToInt()
-                            showGestureHud("🔊 Âm lượng: $pct%")
+                            showGestureHud(getString(R.string.hud_volume, pct))
                         }
 
                         GestureMode.SEEK -> {
@@ -1056,7 +1056,7 @@ class PlayerActivity : AppCompatActivity() {
                 ttsEngine.prewarmFrom(subtitleCues, player?.currentPosition ?: 0L, subtitleOffsetMs)
             }
             updateAiButtonLabel()
-            showBadge(if (prefs.aiDubEnabled) "Đã BẬT AI đọc phụ đề" else "Đã TẮT AI đọc phụ đề")
+            showBadge(getString(if (prefs.aiDubEnabled) R.string.badge_ai_on else R.string.badge_ai_off))
             resetHideTimer()
         }
 
@@ -1126,10 +1126,10 @@ class PlayerActivity : AppCompatActivity() {
                 },
                 onClosed = {
                     isPreviewingSubStyle = false
-                    if (binding.tvSubtitleOverlay.text == SUB_STYLE_PREVIEW_TEXT) {
+                    if (binding.tvSubtitleOverlay.text == getString(R.string.sub_preview_primary)) {
                         binding.tvSubtitleOverlay.visibility = View.GONE
                     }
-                    if (binding.tvSecondarySubtitleOverlay.text == SUB_STYLE_SECONDARY_PREVIEW_TEXT) {
+                    if (binding.tvSecondarySubtitleOverlay.text == getString(R.string.sub_preview_secondary)) {
                         binding.tvSecondarySubtitleOverlay.visibility = View.GONE
                     }
                     lastDisplayedCueIndex = -1
@@ -1155,7 +1155,7 @@ class PlayerActivity : AppCompatActivity() {
                 ttsEngine.prewarmFrom(subtitleCues, player?.currentPosition ?: 0L, subtitleOffsetMs)
                 applySubtitleStyle(previewMode = false)
                 updateAiButtonLabel()
-                showBadge("Đã lưu cài đặt giọng đọc")
+                showBadge(getString(R.string.badge_saved_voice))
             }.show()
         }
 
@@ -1272,13 +1272,13 @@ class PlayerActivity : AppCompatActivity() {
 
         if (previewMode) {
             if (binding.tvSubtitleOverlay.visibility != View.VISIBLE || binding.tvSubtitleOverlay.text.isNullOrBlank()) {
-                binding.tvSubtitleOverlay.text = SUB_STYLE_PREVIEW_TEXT
+                binding.tvSubtitleOverlay.text = getString(R.string.sub_preview_primary)
             }
             binding.tvSubtitleOverlay.visibility = View.VISIBLE
 
             if (prefs.dualSubtitleEnabled) {
                 if (binding.tvSecondarySubtitleOverlay.visibility != View.VISIBLE || binding.tvSecondarySubtitleOverlay.text.isNullOrBlank()) {
-                    binding.tvSecondarySubtitleOverlay.text = SUB_STYLE_SECONDARY_PREVIEW_TEXT
+                    binding.tvSecondarySubtitleOverlay.text = getString(R.string.sub_preview_secondary)
                 }
                 binding.tvSecondarySubtitleOverlay.visibility = View.VISIBLE
             } else {
@@ -1388,7 +1388,7 @@ class PlayerActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val searchOutcome = subRepo.searchWithDiagnostics(
                 query = parsed.title,
-                languages = "VI,EN",
+                languages = prefs.preferredSubLanguages,
                 season = parsed.season,
                 episode = parsed.episode,
                 isManualQuery = false
@@ -1791,12 +1791,14 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun updateAiButtonLabel() {
-        binding.btnToggleAiDub.text = if (prefs.aiDubEnabled) "AI Đọc: BẬT" else "AI Đọc: TẮT"
+        binding.btnToggleAiDub.text = getString(
+            if (prefs.aiDubEnabled) R.string.btn_ai_on else R.string.btn_ai_off
+        )
     }
 
     private fun updateOffsetLabel() {
         val sec = subtitleOffsetMs / 1000.0
-        binding.tvSubOffsetInfo.text = String.format(Locale.US, "Lệch: %+.1fs", sec)
+        binding.tvSubOffsetInfo.text = getString(R.string.sub_offset_fmt, sec)
     }
 
     private fun updateSubtitleStatusUi() {
@@ -1810,59 +1812,47 @@ class PlayerActivity : AppCompatActivity() {
         val isDualActive = prefs.dualSubtitleEnabled && (hasManualSub2 || hasAutoEmbeddedSub2)
 
         if (isDualActive) {
-            binding.btnPickSrt.text = "SRT: Song ngữ"
+            binding.btnPickSrt.text = getString(R.string.srt_dual)
             binding.btnPickSrt.setTextColor(colorDual)
             val p1 = subtitleSourceName.ifBlank { "Sub 1" }
             val p2 = if (hasManualSub2) {
                 secondarySubtitleLabel.ifBlank { "Sub 2" }
             } else {
-                embeddedTrackLabel.ifBlank { "Đính kèm" }
+                embeddedTrackLabel.ifBlank { getString(R.string.sub_in_video) }
             }
-            binding.tvSubStatusInfo.text = "Song ngữ: $p1 + $p2"
+            binding.tvSubStatusInfo.text = getString(R.string.sub_status_dual, p1, p2)
             binding.tvSubStatusInfo.setTextColor(colorDual)
             return
         }
 
         when (subtitleSourceMode) {
             SubtitleSourceMode.NONE -> {
-                binding.btnPickSrt.text = "SRT: Chưa có"
+                binding.btnPickSrt.text = getString(R.string.srt_none)
                 binding.btnPickSrt.setTextColor(colorNone)
-                binding.tvSubStatusInfo.text = "Sub: Chưa có"
+                binding.tvSubStatusInfo.text = getString(R.string.sub_status_none)
                 binding.tvSubStatusInfo.setTextColor(colorNone)
             }
             SubtitleSourceMode.EMBEDDED_VIDEO -> {
-                binding.btnPickSrt.text = "SRT: Đính kèm"
+                binding.btnPickSrt.text = getString(R.string.srt_embedded)
                 binding.btnPickSrt.setTextColor(colorEmbedded)
-                val detail = subtitleSourceName.ifBlank { "trong video" }
-                binding.tvSubStatusInfo.text = "Sub: Đính kèm ($detail)"
+                val detail = subtitleSourceName.ifBlank { getString(R.string.sub_in_video) }
+                binding.tvSubStatusInfo.text = getString(R.string.sub_status_embedded, detail)
                 binding.tvSubStatusInfo.setTextColor(colorEmbedded)
             }
             SubtitleSourceMode.ATTACHED_APP -> {
-                binding.btnPickSrt.text = "SRT: Đính kèm"
+                binding.btnPickSrt.text = getString(R.string.srt_embedded)
                 binding.btnPickSrt.setTextColor(colorEmbedded)
-                val detail = subtitleSourceName.ifBlank { "từ app" }
-                binding.tvSubStatusInfo.text = "Sub: Đính kèm ($detail)"
+                val detail = subtitleSourceName.ifBlank { getString(R.string.sub_from_app) }
+                binding.tvSubStatusInfo.text = getString(R.string.sub_status_embedded, detail)
                 binding.tvSubStatusInfo.setTextColor(colorEmbedded)
             }
-            SubtitleSourceMode.EXTERNAL_FILE -> {
-                binding.btnPickSrt.text = "SRT: Load ngoài"
-                binding.btnPickSrt.setTextColor(colorExternal)
-                val detail = subtitleSourceName.ifBlank { "file .srt" }
-                binding.tvSubStatusInfo.text = "Sub ngoài: $detail"
-                binding.tvSubStatusInfo.setTextColor(colorExternal)
-            }
-            SubtitleSourceMode.EXTERNAL_SEARCH -> {
-                binding.btnPickSrt.text = "SRT: Load ngoài"
-                binding.btnPickSrt.setTextColor(colorExternal)
-                val detail = subtitleSourceName.ifBlank { "Tìm Sub" }
-                binding.tvSubStatusInfo.text = "Sub ngoài: $detail"
-                binding.tvSubStatusInfo.setTextColor(colorExternal)
-            }
+            SubtitleSourceMode.EXTERNAL_FILE,
+            SubtitleSourceMode.EXTERNAL_SEARCH,
             SubtitleSourceMode.EXTERNAL_CACHED -> {
-                binding.btnPickSrt.text = "SRT: Load ngoài"
+                binding.btnPickSrt.text = getString(R.string.srt_external)
                 binding.btnPickSrt.setTextColor(colorExternal)
-                val detail = subtitleSourceName.ifBlank { "lịch sử" }
-                binding.tvSubStatusInfo.text = "Sub ngoài: $detail"
+                val detail = subtitleSourceName.ifBlank { ".srt" }
+                binding.tvSubStatusInfo.text = getString(R.string.sub_status_external, detail)
                 binding.tvSubStatusInfo.setTextColor(colorExternal)
             }
         }

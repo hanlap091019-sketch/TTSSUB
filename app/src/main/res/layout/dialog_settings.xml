@@ -13,7 +13,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Cài đặt Giọng AI &amp; API Phụ đề"
+            android:text="@string/settings_title"
             android:textColor="@color/accent"
             android:textSize="17sp"
             android:textStyle="bold" />
@@ -25,16 +25,66 @@
             android:layout_marginTop="10dp"
             android:background="#0C4A6E"
             android:padding="10dp"
-            android:text="Nhập key từ ĐT (cùng Wi-Fi): đang khởi động…"
+            android:text="@string/settings_lan_starting"
             android:textColor="#FFFFFF"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <!-- App Interface Language (UI only) -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="@string/settings_app_lang_label"
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/btnPickAppLanguage"
+            android:layout_width="match_parent"
+            android:layout_height="42dp"
+            android:layout_marginTop="4dp"
+            android:background="@drawable/btn_focus_bg"
+            android:focusable="true"
+            android:gravity="center_vertical|start"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:text="@string/btn_language_switch"
+            android:textAllCaps="false"
+            android:textColor="@color/accent"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <!-- Subtitle Search Languages (independent of UI language) -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="@string/settings_sub_lang_label"
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/btnPickSubLanguages"
+            android:layout_width="match_parent"
+            android:layout_height="42dp"
+            android:layout_marginTop="4dp"
+            android:background="@drawable/btn_focus_bg"
+            android:focusable="true"
+            android:gravity="center_vertical|start"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:text="🌍 VI,EN  ▾"
+            android:textAllCaps="false"
+            android:textColor="@color/success"
             android:textSize="13sp"
             android:textStyle="bold" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="Chọn nguồn giọng đọc"
+            android:layout_marginTop="14dp"
+            android:text="@string/settings_voice_section"
             android:textColor="@color/text_primary"
             android:textSize="14sp"
             android:textStyle="bold" />
@@ -46,24 +96,13 @@
             android:layout_marginTop="6dp">
 
             <RadioButton
-                android:id="@+id/rbHoaiMy"
+                android:id="@+id/rbEdgeAi"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:buttonTint="@color/accent"
                 android:focusable="true"
                 android:paddingVertical="4dp"
-                android:text="Edge AI - Hoài My (Nữ VN - Miền Nam)"
-                android:textColor="@color/text_primary"
-                android:textSize="13sp" />
-
-            <RadioButton
-                android:id="@+id/rbNamMinh"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:buttonTint="@color/accent"
-                android:focusable="true"
-                android:paddingVertical="4dp"
-                android:text="Edge AI - Nam Minh (Nam VN - Miền Nam)"
+                android:text="@string/settings_rb_edge"
                 android:textColor="@color/text_primary"
                 android:textSize="13sp" />
 
@@ -74,7 +113,7 @@
                 android:buttonTint="@color/accent"
                 android:focusable="true"
                 android:paddingVertical="4dp"
-                android:text="Google Translate TTS (Nữ VN - HTTPS ổn định)"
+                android:text="@string/settings_rb_google"
                 android:textColor="@color/text_primary"
                 android:textSize="13sp" />
 
@@ -85,17 +124,53 @@
                 android:buttonTint="@color/accent"
                 android:focusable="true"
                 android:paddingVertical="4dp"
-                android:text="TTS trên máy Android (Có giọng Miền Bắc / Nam - Chọn bên dưới)"
+                android:text="@string/settings_rb_system"
                 android:textColor="@color/accent_warm"
                 android:textSize="13sp"
                 android:textStyle="bold" />
         </RadioGroup>
 
+        <!-- Edge AI Voice Picker (any country: VN, US, UK, ES, FR, DE, JP, KR, CN, ID, TH...) -->
+        <Button
+            android:id="@+id/btnPickEdgeVoice"
+            android:layout_width="match_parent"
+            android:layout_height="42dp"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/btn_focus_bg"
+            android:ellipsize="end"
+            android:focusable="true"
+            android:gravity="center_vertical|start"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:singleLine="true"
+            android:text="🎙 Edge AI Voice  ▾"
+            android:textAllCaps="false"
+            android:textColor="@color/text_primary"
+            android:textSize="13sp" />
+
+        <!-- Google Translate TTS Language Picker -->
+        <Button
+            android:id="@+id/btnPickGoogleTtsLang"
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/btn_focus_bg"
+            android:ellipsize="end"
+            android:focusable="true"
+            android:gravity="center_vertical|start"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:singleLine="true"
+            android:text="🌐 Google Translate TTS: vi  ▾"
+            android:textAllCaps="false"
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp" />
+
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:text="Chọn giọng cụ thể trên máy (bấm vào để chọn &amp; nghe thử từng giọng Bắc/Nam):"
+            android:layout_marginTop="8dp"
+            android:text="@string/settings_system_voice_hint"
             android:textColor="@color/text_secondary"
             android:textSize="12sp" />
 
@@ -111,7 +186,7 @@
             android:paddingStart="12dp"
             android:paddingEnd="12dp"
             android:singleLine="true"
-            android:text="🎙 Đang quét giọng Tiếng Việt trên máy… ▾"
+            android:text="@string/settings_scanning_voices"
             android:textAllCaps="false"
             android:textColor="@color/text_primary"
             android:textSize="13sp" />
@@ -131,7 +206,7 @@
                 android:focusable="true"
                 android:paddingStart="14dp"
                 android:paddingEnd="14dp"
-                android:text="🔊 Thử giọng đã chọn"
+                android:text="@string/btn_test_voice"
                 android:textAllCaps="false"
                 android:textColor="@color/accent"
                 android:textSize="13sp"
@@ -146,7 +221,7 @@
                 android:focusable="true"
                 android:paddingStart="12dp"
                 android:paddingEnd="12dp"
-                android:text="⚙ Cài đặt TTS máy"
+                android:text="@string/btn_open_tts_settings"
                 android:textAllCaps="false"
                 android:textColor="@color/accent_warm"
                 android:textSize="12sp" />
@@ -165,7 +240,6 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:text="Âm lượng phim khi AI nói (Ducking): 22%"
             android:textColor="@color/text_primary"
             android:textSize="13sp" />
 
@@ -181,7 +255,6 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            android:text="Tốc độ đọc cơ bản: 1.05x"
             android:textColor="@color/text_primary"
             android:textSize="13sp" />
 
@@ -199,7 +272,7 @@
             android:layout_marginTop="8dp"
             android:buttonTint="@color/accent"
             android:focusable="true"
-            android:text="Tự động tìm phụ đề khi mở từ CloudStream"
+            android:text="@string/cb_auto_search"
             android:textColor="@color/text_primary" />
 
         <CheckBox
@@ -208,14 +281,14 @@
             android:layout_height="wrap_content"
             android:buttonTint="@color/accent"
             android:focusable="true"
-            android:text="Hiện chữ phụ đề trên màn hình"
+            android:text="@string/cb_show_sub_text"
             android:textColor="@color/text_primary" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:text="API Key SubDL (miễn phí - subdl.com, tùy chọn)"
+            android:text="@string/label_subdl_key"
             android:textColor="@color/text_secondary"
             android:textSize="12sp" />
 
@@ -225,7 +298,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:background="@drawable/input_bg"
-            android:hint="Dán SubDL API key…"
+            android:hint="@string/hint_subdl_key"
             android:inputType="textNoSuggestions"
             android:padding="10dp"
             android:singleLine="true"
@@ -236,7 +309,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            android:text="API Key SubSource (miễn phí 7200 lượt/ngày - subsource.net/dashboard/api)"
+            android:text="@string/label_subsource_key"
             android:textColor="@color/text_secondary"
             android:textSize="12sp" />
 
@@ -246,7 +319,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:background="@drawable/input_bg"
-            android:hint="Dán SubSource API key…"
+            android:hint="@string/hint_subsource_key"
             android:inputType="textNoSuggestions"
             android:padding="10dp"
             android:singleLine="true"
@@ -257,7 +330,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            android:text="API Key OpenSubtitles REST v1 (tùy chọn)"
+            android:text="@string/label_opensub_key"
             android:textColor="@color/text_secondary"
             android:textSize="12sp" />
 
@@ -267,7 +340,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:background="@drawable/input_bg"
-            android:hint="Dán OpenSubtitles API key…"
+            android:hint="@string/hint_opensub_key"
             android:inputType="textNoSuggestions"
             android:padding="10dp"
             android:singleLine="true"
@@ -278,7 +351,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            android:text="API Key Gemini (tùy chọn dịch sub EN → VI)"
+            android:text="@string/label_gemini_key"
             android:textColor="@color/text_secondary"
             android:textSize="12sp" />
 
@@ -288,7 +361,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:background="@drawable/input_bg"
-            android:hint="Dán Gemini API key…"
+            android:hint="@string/hint_gemini_key"
             android:inputType="textNoSuggestions"
             android:padding="10dp"
             android:singleLine="true"
@@ -308,7 +381,7 @@
                 android:layout_weight="1"
                 android:background="@drawable/btn_focus_bg"
                 android:focusable="true"
-                android:text="Hủy"
+                android:text="@string/btn_cancel"
                 android:textAllCaps="false"
                 android:textColor="@color/text_primary"
                 android:textStyle="bold" />
@@ -324,7 +397,7 @@
                 android:layout_weight="1"
                 android:background="@drawable/btn_focus_bg"
                 android:focusable="true"
-                android:text="Lưu cài đặt"
+                android:text="@string/btn_save_settings"
                 android:textAllCaps="false"
                 android:textColor="@color/accent"
                 android:textStyle="bold" />

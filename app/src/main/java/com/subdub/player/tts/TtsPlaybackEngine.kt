@@ -293,7 +293,7 @@ class TtsPlaybackEngine(
         if (engine != "edge" && engine != "google") return
         val ratePercent = ((prefs.baseSpeechRate - 1.0f) * 100f).roundToInt().coerceIn(-25, 50)
         if (engine == "google") {
-            edgeClient.updateGooglePrefetchWindow(upcomingTexts, "vi")
+            edgeClient.updateGooglePrefetchWindow(upcomingTexts, prefs.googleTtsLang)
         } else {
             edgeClient.updateEdgePrefetchWindow(upcomingTexts, prefs.edgeVoice, ratePercent)
         }
@@ -315,12 +315,13 @@ class TtsPlaybackEngine(
         val startedAtMs = SystemClock.elapsedRealtime()
         speakJob = scope.launch {
             if (prefs.ttsEngine == "google") {
+                val gLang = prefs.googleTtsLang
                 // Fast path: check disk cache first (0ms)
-                var file = edgeClient.getCachedGoogleFile(text, "vi")
+                var file = edgeClient.getCachedGoogleFile(text, gLang)
                 if (file == null) {
                     val waitBudget = minOf(2200L, (availableMs * 0.65).toLong()).coerceIn(950L, 2200L)
                     file = withTimeoutOrNull(waitBudget) {
-                        edgeClient.synthesizeViaGoogleFallback(text, "vi")
+                        edgeClient.synthesizeViaGoogleFallback(text, gLang)
                     }
                 }
                 triggerAheadPrefetch(upcomingTexts)
@@ -328,7 +329,7 @@ class TtsPlaybackEngine(
                 val elapsed = SystemClock.elapsedRealtime() - startedAtMs
                 val remainingMs = (availableMs - elapsed).coerceAtLeast(700L)
                 if (file != null && file.exists()) {
-                    announceOnce("Google TTS")
+                    announceOnce("Google TTS ($gLang)")
                     val played = playMp3File(file, remainingMs, baseSpeed = prefs.baseSpeechRate)
                     if (!played) speakWithSystemTts(text, remainingMs)
                 } else {
@@ -368,7 +369,7 @@ class TtsPlaybackEngine(
             // Uncached Edge line missed its deadline -> instant 0ms fallback to calibrated System TTS if ready!
             if (systemTtsReady) {
                 stopMediaPlayerOnly()
-                announceOnce("$systemEngineLabel (dự phòng)")
+                announceOnce("$systemEngineLabel (fallback)")
                 speakWithSystemTts(text, remainingMs)
                 return@launch
             }
@@ -376,12 +377,12 @@ class TtsPlaybackEngine(
             // Otherwise quick HTTPS Google Translate fallback
             usedFallback = true
             val gFile = withTimeoutOrNull(1800L) {
-                edgeClient.synthesizeViaGoogleFallback(text, "vi")
+                edgeClient.synthesizeViaGoogleFallback(text, prefs.googleTtsLang)
             }
             val elapsed2 = SystemClock.elapsedRealtime() - startedAtMs
             val remainingMs2 = (availableMs - elapsed2).coerceAtLeast(700L)
             if (gFile != null && gFile.exists()) {
-                announceOnce(if (usedFallback) "Google TTS (dự phòng)" else "Edge AI")
+                announceOnce(if (usedFallback) "Google TTS (fallback)" else "Edge AI")
                 val played = playMp3File(gFile, remainingMs2, baseSpeed = prefs.baseSpeechRate)
                 if (!played) speakWithSystemTts(text, remainingMs2)
             } else {

@@ -1,6 +1,145 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">SubDub Player</string>
-    <string name="subtitle_search_hint">Nhập tên phim (VD: Inception S01E01)…</string>
-    <string name="url_hint">Dán link video (.m3u8 / .mp4 / .mkv)…</string>
+
+    <!-- Main Screen -->
+    <string name="main_subtitle">External Player for CloudStream / Stremio / Nuvio • Phone &amp; Android TV</string>
+    <string name="main_version_info">Version: v%1$s (code %2$d)  •  ID: %3$s</string>
+    <string name="main_card_play_title">Play stream link or open local video</string>
+    <string name="url_hint">Paste stream URL (.m3u8 / .mp4 / .mkv)…</string>
+    <string name="subtitle_search_hint">Movie title for auto-sub (e.g. Inception S01E01)…</string>
+    <string name="main_title_hint">Movie title for auto subtitle search (optional)…</string>
+    <string name="btn_play_url">▶ Play URL</string>
+    <string name="btn_open_file">📂 Open Video File</string>
+    <string name="btn_settings">⚙ AI Voice &amp; Sub Settings</string>
+    <string name="btn_tv_guide">📺 TV 16:9 Fix Guide</string>
+    <string name="btn_language_switch">🌐 EN / VI</string>
+    <string name="history_header">🕒 Watch History (tap to resume)</string>
+    <string name="btn_clear_history">Clear All</string>
+    <string name="history_empty">No watch history yet. Videos opened from CloudStream/Stremio/Nuvio, URLs, or local files appear here.</string>
+    <string name="history_clear_title">Clear all watch history?</string>
+    <string name="history_clear_msg">Are you sure you want to remove all saved streams and local files from history?</string>
+    <string name="btn_clear_confirm">Clear All</string>
+    <string name="btn_cancel">Cancel</string>
+    <string name="btn_close">Close</string>
+    <string name="btn_ok">Got it</string>
+    <string name="toast_enter_url">Please paste a stream URL first!</string>
+    <string name="history_kind_local">📂 Local</string>
+    <string name="history_kind_stream">🌐 Stream</string>
+    <string name="history_resume_tag"> • ▶ Resume %1$s%2$s</string>
+    <string name="history_last_sub">💬 Last sub: %1$s</string>
+    <string name="history_sub_query">🔍 Sub query: %1$s</string>
+    <string name="quick_guide_title">How to use with CloudStream / Stremio / Nuvio</string>
+    <string name="quick_guide_body">1. In CloudStream / Stremio / Nuvio Settings → enable External Player → select SubDub Player.\n2. The Free-OSv3 subtitle tab works out of the box with zero API keys (add optional SubSource / SubDL / OpenSub keys in Settings).\n3. Pick any subtitle language &amp; AI voice (Edge Neural AI, Google Speech, or Google Translate) in Settings.</string>
+    <string name="tv_guide_title">Fix TV 3:2 Stretch &amp; Right-Edge Offset</string>
+    <string name="tv_guide_body">While playing a video in SubDub Player:\n\n1. Tap screen or press TV OK → select [TV Display].\n2. If 16:9 movies stretch to 3:2 → tap [Lock 16:9].\n3. If video shifts right or overscans → tap [Fix Right Edge] or adjust Scale/Offset.\n4. Tap [Save &amp; Close] → settings are remembered for all videos!</string>
+    <string name="lang_dialog_title">Interface Language</string>
+    <string name="lang_auto">System Default (Auto)</string>
+    <string name="lang_english">English</string>
+    <string name="lang_vietnamese">Tiếng Việt</string>
+
+    <!-- Player Controls -->
+    <string name="btn_back">← Exit</string>
+    <string name="btn_ai_on">AI Dub: ON</string>
+    <string name="btn_ai_off">AI Dub: OFF</string>
+    <string name="btn_server">Server</string>
+    <string name="btn_search_sub">Search Sub</string>
+    <string name="btn_sub_style">Sub Style</string>
+    <string name="btn_display_fix">TV Display</string>
+    <string name="btn_player_settings">Settings</string>
+    <string name="sub_offset_fmt">Offset: %+.1fs</string>
+    <string name="srt_none">SRT: None</string>
+    <string name="srt_embedded">SRT: Embedded</string>
+    <string name="srt_external">SRT: External</string>
+    <string name="srt_dual">SRT: Bilingual</string>
+    <string name="sub_status_none">Sub: None</string>
+    <string name="sub_status_embedded">Sub: Embedded (%1$s)</string>
+    <string name="sub_status_external">Ext Sub: %1$s</string>
+    <string name="sub_status_dual">Dual: %1$s + %2$s</string>
+    <string name="sub_in_video">in video</string>
+    <string name="sub_from_app">from app</string>
+    <string name="sub_preview_primary">Primary subtitle — adjust height &amp; size live</string>
+    <string name="sub_preview_secondary">Secondary subtitle — Bilingual mode</string>
+    <string name="badge_ai_on">AI subtitle dubbing ON</string>
+    <string name="badge_ai_off">AI subtitle dubbing OFF</string>
+    <string name="badge_saved_voice">Voice &amp; subtitle settings saved</string>
+    <string name="badge_resumed_from">▶ Resumed from %1$s</string>
+    <string name="hud_brightness">☀ Brightness: %1$d%%</string>
+    <string name="hud_volume">🔊 Volume: %1$d%%</string>
+
+    <!-- Subtitle Style Dialog -->
+    <string name="sub_style_title">Subtitle Appearance</string>
+    <string name="sub_style_hint">Changes preview live over the video</string>
+    <string name="sub_vis_on">Subtitle text: SHOWN</string>
+    <string name="sub_vis_off">Subtitle text: HIDDEN (AI still speaks)</string>
+    <string name="dual_sub_on">Bilingual (Dual Sub): ON</string>
+    <string name="dual_sub_off">Bilingual (Dual Sub): OFF</string>
+    <string name="dual_order_normal">Order: Sub 1 (White) top / Sub 2 (Gold) bottom</string>
+    <string name="dual_order_swapped">Order: Sub 2 (Gold) top / Sub 1 (White) bottom</string>
+    <string name="sub_size_label">Font size: %1$d sp</string>
+    <string name="sub_height_label">Height (from bottom): %1$d dp</string>
+    <string name="btn_default">Reset</string>
+    <string name="btn_save_close">Save &amp; Close</string>
+
+    <!-- Display Adjust Dialog -->
+    <string name="display_title">Display &amp; TV Aspect-Ratio Fix</string>
+    <string name="display_preset_16_9">Lock 16:9 (Fix 3:2)</string>
+    <string name="display_preset_right">Fix Right Edge</string>
+    <string name="display_mode_label">Aspect Ratio Mode</string>
+    <string name="display_scale_x">Horizontal scale (scaleX): %.2f</string>
+    <string name="display_scale_y">Vertical scale (scaleY): %.2f</string>
+    <string name="display_offset_x">Horizontal shift (L/R): %1$d px</string>
+    <string name="display_pad_right">Right edge trim (overscan): %1$d px</string>
+    <string name="display_offset_y">Vertical shift (U/D): %1$d px</string>
+    <string name="display_mode_fit">Native (Fit)</string>
+    <string name="display_mode_16_9">Lock 16:9</string>
+    <string name="display_mode_21_9">Lock 21:9</string>
+    <string name="display_mode_4_3">Lock 4:3</string>
+    <string name="display_mode_fill">Stretch (Fill)</string>
+    <string name="display_mode_zoom">Crop (Zoom)</string>
+
+    <!-- Subtitle Search Dialog -->
+    <string name="search_sub_title">Search Subtitles (Free / SubSource / SubDL / OpenSub)</string>
+    <string name="search_query_hint">English title or IMDb ID (tt…)…</string>
+    <string name="btn_search">Search</string>
+    <string name="btn_translate_gemini">Translate current sub (Gemini AI)</string>
+    <string name="target_primary">Load as Sub 1 (Primary • AI speaks)</string>
+    <string name="target_primary_checked">✓ Load as Sub 1 (Primary • AI speaks)</string>
+    <string name="target_secondary">Load as Sub 2 (Bilingual)</string>
+    <string name="target_secondary_checked">✓ Load as Sub 2 (Bilingual)</string>
+    <string name="tab_all">All</string>
+    <string name="tab_free">Free</string>
+
+    <!-- Settings Dialog -->
+    <string name="settings_title">AI Voice, Language &amp; Subtitle API</string>
+    <string name="settings_lan_starting">Enter keys from phone (same Wi-Fi): starting…</string>
+    <string name="settings_lan_ready">Enter API keys from phone (same Wi-Fi):\nOpen browser → %1$s</string>
+    <string name="settings_lan_failed">Could not start local Wi-Fi config server.</string>
+    <string name="settings_app_lang_label">App Interface Language (UI only)</string>
+    <string name="settings_sub_lang_label">Subtitle Search Languages (choose any country)</string>
+    <string name="settings_voice_section">AI Voice Engine &amp; Voice</string>
+    <string name="settings_edge_voice_btn">🎙 Edge AI Voice: %1$s  ▾</string>
+    <string name="settings_gtts_lang_btn">🌐 Google Translate TTS Lang: %1$s  ▾</string>
+    <string name="settings_rb_edge">Microsoft Edge Neural AI (Natural neural voice, pick any country below)</string>
+    <string name="settings_rb_google">Google Translate TTS (HTTPS voice, pick language below)</string>
+    <string name="settings_rb_system">Device TTS (Google Speech / System voices — offline &amp; fast)</string>
+    <string name="settings_system_voice_hint">Pick specific device voice (tap to choose &amp; preview):</string>
+    <string name="settings_scanning_voices">🎙 Scanning installed device voices… ▾</string>
+    <string name="btn_test_voice">🔊 Test Selected Voice</string>
+    <string name="btn_open_tts_settings">⚙ Android TTS Settings</string>
+    <string name="settings_duck_label">Movie volume during AI speech (Ducking): %1$d%%</string>
+    <string name="settings_rate_label">Base speech speed: %.2fx</string>
+    <string name="cb_auto_search">Auto-search subtitles when opening video</string>
+    <string name="cb_show_sub_text">Show subtitle text on screen</string>
+    <string name="label_subdl_key">SubDL API Key (free at subdl.com, optional)</string>
+    <string name="hint_subdl_key">Paste SubDL API key…</string>
+    <string name="label_subsource_key">SubSource API Key (free 7,200/day at subsource.net, optional)</string>
+    <string name="hint_subsource_key">Paste SubSource API key…</string>
+    <string name="label_opensub_key">OpenSubtitles REST v1 API Key (optional)</string>
+    <string name="hint_opensub_key">Paste OpenSubtitles API key…</string>
+    <string name="label_gemini_key">Gemini API Key (optional AI subtitle translator)</string>
+    <string name="hint_gemini_key">Paste Gemini API key…</string>
+    <string name="btn_save_settings">Save Settings</string>
+    <string name="sample_tts_en">Hello! SubDub Player AI voice is working smoothly.</string>
+    <string name="sample_tts_vi">Xin chào, giọng đọc tiếng Việt đang hoạt động rất mượt mà.</string>
 </resources>

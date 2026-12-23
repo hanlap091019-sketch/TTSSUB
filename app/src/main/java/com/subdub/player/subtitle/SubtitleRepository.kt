@@ -226,9 +226,9 @@ class SubtitleRepository(
             // Run all 4 subtitle providers concurrently!
             val freeDeferred = async {
                 runCatching {
-                    searchStremioFree(effectiveTitle, imdbCandidates, effSeason, effEpisode, wantVi, wantEn)
+                    searchStremioFree(effectiveTitle, imdbCandidates, effSeason, effEpisode, wantedLangs)
                 }.getOrElse { e ->
-                    SourceFetchResult(status = "Free:lỗi ${e.javaClass.simpleName}")
+                    SourceFetchResult(status = "Free:err ${e.javaClass.simpleName}")
                 }
             }
             val subSourceDeferred = async {
@@ -347,21 +347,49 @@ class SubtitleRepository(
      * 2) Fetches direct UTF-8 .srt URLs from Stremio's public OpenSubtitles v3 catalog
      * 3) If Stremio's 100-row cap omits Vietnamese on a popular title, queries rest.opensubtitles.org/search/.../sublanguageid-vie directly (also key-free!)
      */
+    private fun mapIso2ToStremioCodes(iso2: String): Set<String> = when (iso2.uppercase(Locale.US)) {
+        "VI" -> setOf("vie", "vi", "vietnamese")
+        "EN" -> setOf("eng", "en", "english")
+        "ES" -> setOf("spa", "es", "spanish")
+        "FR" -> setOf("fre", "fra", "fr", "french")
+        "DE" -> setOf("ger", "deu", "de", "german")
+        "PT" -> setOf("por", "pob", "pt", "portuguese")
+        "IT" -> setOf("ita", "it", "italian")
+        "RU" -> setOf("rus", "ru", "russian")
+        "ID" -> setOf("ind", "id", "indonesian")
+        "TH" -> setOf("tha", "th", "thai")
+        "ZH" -> setOf("chi", "zho", "zht", "zh", "chinese")
+        "KO" -> setOf("kor", "ko", "korean")
+        "JA" -> setOf("jpn", "ja", "japanese")
+        "AR" -> setOf("ara", "ar", "arabic")
+        "HI" -> setOf("hin", "hi", "hindi")
+        "TR" -> setOf("tur", "tr", "turkish")
+        "PL" -> setOf("pol", "pl", "polish")
+        "NL" -> setOf("dut", "nld", "nl", "dutch")
+        else -> setOf(iso2.lowercase(Locale.US))
+    }
+
     private fun searchStremioFree(
         query: String,
         candidates: List<ImdbCandidate>,
         season: Int?,
         episode: Int?,
-        wantVi: Boolean,
-        wantEn: Boolean
+        wantedLangs: List<String>
     ): SourceFetchResult {
         if (candidates.isEmpty()) {
-            return SourceFetchResult(status = "Free:không khớp IMDb ($query)")
+            return SourceFetchResult(status = "Free:no IMDb ($query)")
         }
 
+        val normalizedWanted = wantedLangs.map { it.uppercase(Locale.US) }.ifEmpty { listOf("VI", "EN") }
+        val primaryLang = normalizedWanted.first()
+        val secondaryLangs = normalizedWanted.drop(1)
+        val primaryCodes = mapIso2ToStremioCodes(primaryLang)
+        val secondaryCodeMap = secondaryLangs.associateWith { mapIso2ToStremioCodes(it) }
+        val wantVi = normalizedWanted.contains("VI")
+
         val isSeriesQuery = season != null || episode != null
-        val viOut = mutableListOf<SubtitleResult>()
-        val enOut = mutableListOf<SubtitleResult>()
+        val primaryOut = mutableListOf<SubtitleResult>()
+        val secondaryOut = mutableListOf<SubtitleResult>()
         var lastHttpErr: String? = null
 
         for (cand in candidates.take(2)) {
@@ -392,37 +420,38 @@ class SubtitleRepository(
 
                     val yearTag = cand.year?.let { " ($it)" }.orEmpty()
                     val seTag = if (useSeries) " S%02dE%02d".format(s, e) else ""
-                    var viIdx = 0
-                    var enIdx = 0
+                    var pIdx = 0
+                    var sIdx = 0
 
                     for (el in arr) {
                         val obj = runCatching { el.asJsonObject }.getOrNull() ?: continue
                         val rawLang = obj.get("lang")?.takeIf { !it.isJsonNull }?.asString?.lowercase(Locale.US) ?: continue
                         val dlUrl = obj.get("url")?.takeIf { !it.isJsonNull }?.asString ?: continue
-                        val subId = obj.get("id")?.takeIf { !it.isJsonNull }?.asString ?: "${cand.id}_${viIdx}_${enIdx}"
+                        val subId = obj.get("id")?.takeIf { !it.isJsonNull }?.asString ?: "${cand.id}_${pIdx}_${sIdx}"
 
-                        if (wantVi && (rawLang == "vie" || rawLang == "vi" || rawLang == "vietnamese")) {
-                            if (viIdx < 20) {
-                                viIdx++
-                                viOut.add(
+                        if (rawLang in primaryCodes) {
+                            if (pIdx < 20) {
+                                pIdx++
+                                primaryOut.add(
                                     SubtitleResult(
-                                        id = "osv3_vi_$subId",
-                                        title = "${cand.title}$yearTag$seTag • Vietsub #$viIdx",
-                                        language = "VI",
+                                        id = "osv3_${primaryLang.lowercase(Locale.US)}_$subId",
+                                        title = "${cand.title}$yearTag$seTag • $primaryLang #$pIdx",
+                                        language = primaryLang,
                                         source = "Free-OSv3",
                                         downloadUrl = dlUrl,
                                         isZip = dlUrl.endsWith(".zip", ignoreCase = true)
                                     )
                                 )
                             }
-                        } else if (wantEn && (rawLang == "eng" || rawLang == "en" || rawLang == "english")) {
-                            if (enIdx < 12) {
-                                enIdx++
-                                enOut.add(
+                        } else {
+                            val matchedSec = secondaryCodeMap.entries.firstOrNull { rawLang in it.value }?.key
+                            if (matchedSec != null && sIdx < 14) {
+                                sIdx++
+                                secondaryOut.add(
                                     SubtitleResult(
-                                        id = "osv3_en_$subId",
-                                        title = "${cand.title}$yearTag$seTag • Engsub #$enIdx",
-                                        language = "EN",
+                                        id = "osv3_${matchedSec.lowercase(Locale.US)}_$subId",
+                                        title = "${cand.title}$yearTag$seTag • $matchedSec #$sIdx",
+                                        language = matchedSec,
                                         source = "Free-OSv3",
                                         downloadUrl = dlUrl,
                                         isZip = dlUrl.endsWith(".zip", ignoreCase = true)
@@ -435,21 +464,22 @@ class SubtitleRepository(
             }
 
             // If Stremio's 100-row cap crowded out Vietnamese on a popular title, fetch VI directly from legacy OpenSubtitles REST (key-free!)
-            if (wantVi && viOut.isEmpty()) {
+            if (wantVi && primaryOut.none { it.language == "VI" } && secondaryOut.none { it.language == "VI" }) {
                 runCatching {
-                    viOut.addAll(searchLegacyOpenSubtitlesVi(cand, if (useSeries) s else null, if (useSeries) e else null))
+                    val viFallback = searchLegacyOpenSubtitlesVi(cand, if (useSeries) s else null, if (useSeries) e else null)
+                    if (primaryLang == "VI") primaryOut.addAll(viFallback) else secondaryOut.addAll(viFallback)
                 }
             }
 
-            if (viOut.isNotEmpty()) break
+            if (primaryOut.isNotEmpty()) break
         }
 
-        val status = if (viOut.isEmpty() && enOut.isEmpty() && lastHttpErr != null) {
+        val status = if (primaryOut.isEmpty() && secondaryOut.isEmpty() && lastHttpErr != null) {
             "Free:$lastHttpErr"
         } else {
-            "Free:${viOut.size}VI/${enOut.size}EN"
+            "Free:${primaryOut.size}$primaryLang/${secondaryOut.size}"
         }
-        return SourceFetchResult(vi = viOut, other = enOut, status = status)
+        return SourceFetchResult(vi = primaryOut, other = secondaryOut, status = status)
     }
 
     /**

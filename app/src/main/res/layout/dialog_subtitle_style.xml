@@ -13,7 +13,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Chỉnh Hiển Thị Phụ Đề"
+            android:text="@string/sub_style_title"
             android:textColor="@color/accent"
             android:textSize="16sp"
             android:textStyle="bold" />
@@ -22,11 +22,10 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
-            android:text="Xem thay đổi trực tiếp trên màn hình phim"
+            android:text="@string/sub_style_hint"
             android:textColor="@color/text_secondary"
             android:textSize="11sp" />
 
-        <!-- Show / Hide subtitle text toggle -->
         <Button
             android:id="@+id/btnToggleSubVisibility"
             android:layout_width="match_parent"
@@ -34,13 +33,12 @@
             android:layout_marginTop="12dp"
             android:background="@drawable/btn_focus_bg"
             android:focusable="true"
-            android:text="Chữ phụ đề: ĐANG HIỆN"
+            android:text="@string/sub_vis_on"
             android:textAllCaps="false"
             android:textColor="@color/success"
             android:textSize="13sp"
             android:textStyle="bold" />
 
-        <!-- Dual / Bilingual subtitle toggle -->
         <Button
             android:id="@+id/btnToggleDualSub"
             android:layout_width="match_parent"
@@ -48,13 +46,12 @@
             android:layout_marginTop="8dp"
             android:background="@drawable/btn_focus_bg"
             android:focusable="true"
-            android:text="Song ngữ (2 phụ đề): BẬT"
+            android:text="@string/dual_sub_on"
             android:textAllCaps="false"
             android:textColor="@color/accent"
             android:textSize="12sp"
             android:textStyle="bold" />
 
-        <!-- Swap primary/secondary order -->
         <Button
             android:id="@+id/btnSwapDualOrder"
             android:layout_width="match_parent"
@@ -62,12 +59,11 @@
             android:layout_marginTop="6dp"
             android:background="@drawable/btn_focus_bg"
             android:focusable="true"
-            android:text="Thứ tự: Sub 1 (Trắng) trên / Sub 2 (Vàng) dưới"
+            android:text="@string/dual_order_normal"
             android:textAllCaps="false"
             android:textColor="@color/accent_warm"
             android:textSize="11sp" />
 
-        <!-- Subtitle text size -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -80,7 +76,6 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Kích cỡ chữ: 21 sp"
                 android:textColor="@color/text_primary"
                 android:textSize="13sp" />
 
@@ -108,7 +103,6 @@
                 android:textSize="12sp" />
         </LinearLayout>
 
-        <!-- Subtitle vertical position (cao / thấp) -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -121,7 +115,6 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Vị trí cao/thấp: 36 dp"
                 android:textColor="@color/text_primary"
                 android:textSize="13sp" />
 
@@ -149,7 +142,6 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Reset & Close row -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -163,7 +155,7 @@
                 android:layout_weight="1"
                 android:background="@drawable/btn_focus_bg"
                 android:focusable="true"
-                android:text="Mặc định"
+                android:text="@string/btn_default"
                 android:textAllCaps="false"
                 android:textColor="@color/accent_warm"
                 android:textSize="12sp" />
@@ -176,7 +168,7 @@
                 android:layout_weight="1.3"
                 android:background="@drawable/btn_focus_bg"
                 android:focusable="true"
-                android:text="Lưu &amp; Đóng"
+                android:text="@string/btn_save_close"
                 android:textAllCaps="false"
                 android:textColor="@color/accent"
                 android:textSize="12sp"

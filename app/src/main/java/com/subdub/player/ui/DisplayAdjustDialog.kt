@@ -7,10 +7,10 @@ import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.view.Gravity
 import android.view.WindowManager
+import com.subdub.player.R
 import com.subdub.player.data.PrefsManager
 import com.subdub.player.databinding.DialogDisplayAdjustBinding
 import com.subdub.player.model.DisplaySettings
-import java.util.Locale
 
 class DisplayAdjustDialog(
     context: Context,
@@ -33,7 +33,6 @@ class DisplayAdjustDialog(
                 (context.resources.displayMetrics.widthPixels * 0.44f).toInt().coerceIn(340, 560),
                 WindowManager.LayoutParams.WRAP_CONTENT
             )
-            // Keep video visible behind while tuning live
             clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         }
 
@@ -123,12 +122,23 @@ class DisplayAdjustDialog(
         refreshLabels()
     }
 
+    private fun modeLabel(mode: Int): String = context.getString(
+        when (mode) {
+            DisplaySettings.MODE_STRETCH_16_9 -> R.string.display_mode_16_9
+            DisplaySettings.MODE_STRETCH_21_9 -> R.string.display_mode_21_9
+            DisplaySettings.MODE_STRETCH_4_3 -> R.string.display_mode_4_3
+            DisplaySettings.MODE_FILL -> R.string.display_mode_fill
+            DisplaySettings.MODE_ZOOM -> R.string.display_mode_zoom
+            else -> R.string.display_mode_fit
+        }
+    )
+
     private fun refreshLabels() {
-        binding.btnCycleMode.text = DisplaySettings.modeLabel(current.scaleMode)
-        binding.tvScaleX.text = String.format(Locale.US, "Co/giãn ngang (scaleX): %.2f", current.scaleX)
-        binding.tvScaleY.text = String.format(Locale.US, "Co/giãn dọc (scaleY): %.2f", current.scaleY)
-        binding.tvOffsetX.text = "Dịch ngang (trái/phải): ${current.offsetX} px"
-        binding.tvPadRight.text = "Cắt lề phải (overscan): ${current.padRightPx} px"
-        binding.tvOffsetY.text = "Dịch dọc (lên/xuống): ${current.offsetY} px"
+        binding.btnCycleMode.text = modeLabel(current.scaleMode)
+        binding.tvScaleX.text = context.getString(R.string.display_scale_x, current.scaleX)
+        binding.tvScaleY.text = context.getString(R.string.display_scale_y, current.scaleY)
+        binding.tvOffsetX.text = context.getString(R.string.display_offset_x, current.offsetX)
+        binding.tvPadRight.text = context.getString(R.string.display_pad_right, current.padRightPx)
+        binding.tvOffsetY.text = context.getString(R.string.display_offset_y, current.offsetY)
     }
 }

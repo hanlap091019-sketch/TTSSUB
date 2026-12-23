@@ -154,22 +154,22 @@ class SubtitleSearchDialog(
             binding.btnTargetPrimary.setBackgroundResource(R.drawable.btn_tab_active)
             binding.btnTargetPrimary.setTextColor(white)
             binding.btnTargetPrimary.setTypeface(null, Typeface.BOLD)
-            binding.btnTargetPrimary.text = "✓ Nạp Sub 1 (Chính • AI đọc)"
+            binding.btnTargetPrimary.text = context.getString(R.string.target_primary_checked)
 
             binding.btnTargetSecondary.setBackgroundResource(R.drawable.btn_focus_bg)
             binding.btnTargetSecondary.setTextColor(gold)
             binding.btnTargetSecondary.setTypeface(null, Typeface.NORMAL)
-            binding.btnTargetSecondary.text = "Nạp Sub 2 (Song ngữ)"
+            binding.btnTargetSecondary.text = context.getString(R.string.target_secondary)
         } else {
             binding.btnTargetPrimary.setBackgroundResource(R.drawable.btn_focus_bg)
             binding.btnTargetPrimary.setTextColor(gray)
             binding.btnTargetPrimary.setTypeface(null, Typeface.NORMAL)
-            binding.btnTargetPrimary.text = "Nạp Sub 1 (Chính • AI đọc)"
+            binding.btnTargetPrimary.text = context.getString(R.string.target_primary)
 
             binding.btnTargetSecondary.setBackgroundResource(R.drawable.btn_tab_active)
             binding.btnTargetSecondary.setTextColor(gold)
             binding.btnTargetSecondary.setTypeface(null, Typeface.BOLD)
-            binding.btnTargetSecondary.text = "✓ Nạp Sub 2 (Song ngữ)"
+            binding.btnTargetSecondary.text = context.getString(R.string.target_secondary_checked)
         }
     }
 
@@ -180,8 +180,8 @@ class SubtitleSearchDialog(
     }
 
     private fun updateTabLabelsAndStyle() {
-        binding.btnTabAll.text = "Tất cả (${searchState.results.size})"
-        binding.btnTabFree.text = "Free (${searchState.freeResults.size})"
+        binding.btnTabAll.text = "${context.getString(R.string.tab_all)} (${searchState.results.size})"
+        binding.btnTabFree.text = "${context.getString(R.string.tab_free)} (${searchState.freeResults.size})"
         binding.btnTabSubSource.text = "SubSource (${searchState.subSourceResults.size})"
         binding.btnTabSubDl.text = "SubDL (${searchState.subDlResults.size})"
         binding.btnTabOpenSub.text = "OpenSub (${searchState.openSubResults.size})"
@@ -220,52 +220,13 @@ class SubtitleSearchDialog(
             return
         }
 
-        val viCount = list.count { it.language.startsWith("VI", ignoreCase = true) }
-        val otherCount = list.size - viCount
-
+        val langsTag = prefs.preferredSubLanguages
         val status = when (searchState.selectedTab) {
-            SubSourceTab.ALL -> {
-                if (list.isEmpty()) {
-                    "Chưa có kết quả [${searchState.sourceSummary.ifBlank { "bấm Tìm" }}]."
-                } else {
-                    "Tất cả: $viCount VI + $otherCount EN [${searchState.sourceSummary}]"
-                }
-            }
-            SubSourceTab.FREE -> {
-                val st = searchState.freeStatus.ifBlank { "Free (không cần key)" }
-                if (list.isEmpty()) "$st — thử gõ tên tiếng Anh chuẩn hoặc mã IMDb (tt...)."
-                else "Nguồn Free (không giới hạn): $viCount VI + $otherCount EN ($st)"
-            }
-            SubSourceTab.SUBSOURCE -> {
-                val st = searchState.subSourceStatus.ifBlank { "SubSource" }
-                if (prefs.subSourceApiKey.isBlank()) {
-                    "SubSource chưa có API key -> vào [Cài đặt] dán key miễn phí (7200 lượt/ngày tại subsource.net/dashboard/api)."
-                } else if (list.isEmpty()) {
-                    "$st — không có kết quả trên SubSource."
-                } else {
-                    "Nguồn SubSource: $viCount VI + $otherCount EN ($st)"
-                }
-            }
-            SubSourceTab.SUBDL -> {
-                val st = searchState.subDlStatus.ifBlank { "SubDL" }
-                if (prefs.subDlApiKey.isBlank()) {
-                    "SubDL chưa có API key -> vào [Cài đặt] dán key miễn phí tại subdl.com/panel/api."
-                } else if (list.isEmpty()) {
-                    "$st — không có kết quả trên SubDL."
-                } else {
-                    "Nguồn SubDL: $viCount VI + $otherCount EN ($st)"
-                }
-            }
-            SubSourceTab.OPENSUB -> {
-                val st = searchState.openSubStatus.ifBlank { "OpenSubtitles" }
-                if (prefs.openSubtitlesApiKey.isBlank()) {
-                    "OpenSub chưa có API key -> vào [Cài đặt] dán key (hoặc dùng tab Free không cần key)."
-                } else if (list.isEmpty()) {
-                    "$st — không có kết quả trên OpenSubtitles."
-                } else {
-                    "Nguồn OpenSubtitles: $viCount VI + $otherCount EN ($st)"
-                }
-            }
+            SubSourceTab.ALL -> "${context.getString(R.string.tab_all)}: ${list.size} [$langsTag] (${searchState.sourceSummary.ifBlank { "..." }})"
+            SubSourceTab.FREE -> "Free: ${list.size} [$langsTag] (${searchState.freeStatus.ifBlank { "OK" }})"
+            SubSourceTab.SUBSOURCE -> "SubSource: ${list.size} (${searchState.subSourceStatus.ifBlank { "API key optional" }})"
+            SubSourceTab.SUBDL -> "SubDL: ${list.size} (${searchState.subDlStatus.ifBlank { "API key optional" }})"
+            SubSourceTab.OPENSUB -> "OpenSub: ${list.size} (${searchState.openSubStatus.ifBlank { "API key optional" }})"
         }
         searchState.statusText = status
         binding.tvSearchStatus.text = status
@@ -279,7 +240,7 @@ class SubtitleSearchDialog(
 
     private fun updateNoKeyHint() {
         binding.tvSearchStatus.text =
-            "Nhập tên tiếng Anh hoặc mã IMDb (tt...) + S/E nếu phim bộ rồi bấm Tìm (tab Free không cần key!)."
+            "Languages: ${prefs.preferredSubLanguages} • Free tab needs no API key."
     }
 
     private fun performSearch(query: String, season: Int?, episode: Int?) {
@@ -292,12 +253,13 @@ class SubtitleSearchDialog(
             if (season != null) append(" S$season")
             if (episode != null) append(" E$episode")
         }
-        binding.tvSearchStatus.text = "Đang tìm song song 4 nguồn cho \"$q$seInfo\"..."
+        val langs = prefs.preferredSubLanguages
+        binding.tvSearchStatus.text = "Searching [$langs]: \"$q$seInfo\"..."
         binding.btnDoSearch.isEnabled = false
         scope.launch {
             val outcome = repository.searchWithDiagnostics(
                 query = q,
-                languages = "VI,EN",
+                languages = langs,
                 season = season,
                 episode = episode,
                 isManualQuery = true

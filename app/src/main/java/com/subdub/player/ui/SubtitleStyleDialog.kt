@@ -15,7 +15,7 @@ import kotlin.math.roundToInt
 
 /**
  * Live-preview subtitle appearance dialog docked on the right side (no screen dimming)
- * so the user sees subtitle visibility, size, and vertical height update live on the movie.
+ * so the user sees subtitle visibility, bilingual mode, size, and height update live on the movie.
  */
 class SubtitleStyleDialog(
     context: Context,
@@ -107,32 +107,32 @@ class SubtitleStyleDialog(
 
     private fun refreshLabels() {
         val visible = prefs.showSubtitleText
-        binding.btnToggleSubVisibility.text = if (visible) {
-            "Chữ phụ đề: ĐANG HIỆN"
-        } else {
-            "Chữ phụ đề: ĐANG ẨN (AI vẫn đọc)"
-        }
+        binding.btnToggleSubVisibility.text = context.getString(
+            if (visible) R.string.sub_vis_on else R.string.sub_vis_off
+        )
         binding.btnToggleSubVisibility.setTextColor(
             ContextCompat.getColor(context, if (visible) R.color.success else R.color.danger)
         )
 
         val dualOn = prefs.dualSubtitleEnabled
-        binding.btnToggleDualSub.text = if (dualOn) {
-            "Song ngữ (2 phụ đề): ĐANG BẬT"
-        } else {
-            "Song ngữ (2 phụ đề): ĐANG TẮT"
-        }
+        binding.btnToggleDualSub.text = context.getString(
+            if (dualOn) R.string.dual_sub_on else R.string.dual_sub_off
+        )
         binding.btnToggleDualSub.setTextColor(
             ContextCompat.getColor(context, if (dualOn) R.color.accent else R.color.text_secondary)
         )
 
-        binding.btnSwapDualOrder.text = if (prefs.swapDualSubtitleOrder) {
-            "Thứ tự: Sub 2 (Vàng) trên / Sub 1 (Trắng) dưới"
-        } else {
-            "Thứ tự: Sub 1 (Trắng) trên / Sub 2 (Vàng) dưới"
-        }
+        binding.btnSwapDualOrder.text = context.getString(
+            if (prefs.swapDualSubtitleOrder) R.string.dual_order_swapped else R.string.dual_order_normal
+        )
 
-        binding.tvSubSizeLabel.text = "Kích cỡ chữ: ${prefs.subtitleTextSizeSp.roundToInt()} sp"
-        binding.tvSubPosLabel.text = "Độ cao (từ đáy): ${prefs.subtitleBottomMarginDp} dp"
+        binding.tvSubSizeLabel.text = context.getString(
+            R.string.sub_size_label,
+            prefs.subtitleTextSizeSp.roundToInt()
+        )
+        binding.tvSubPosLabel.text = context.getString(
+            R.string.sub_height_label,
+            prefs.subtitleBottomMarginDp
+        )
     }
 }

@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SubDub Player</string>
+
+    <!-- Main Screen -->
+    <string name="main_subtitle">External Player cho CloudStream / Stremio / Nuvio • ĐT &amp; Android TV</string>
+    <string name="main_version_info">Phiên bản: v%1$s (code %2$d)  •  ID: %3$s</string>
+    <string name="main_card_play_title">Phát link stream hoặc mở file trong máy</string>
+    <string name="url_hint">Dán link video (.m3u8 / .mp4 / .mkv)…</string>
+    <string name="subtitle_search_hint">Nhập tên phim (VD: Inception S01E01)…</string>
+    <string name="main_title_hint">Tên phim để tự tìm phụ đề (tùy chọn)…</string>
+    <string name="btn_play_url">▶ Phát Link</string>
+    <string name="btn_open_file">📂 Mở file video</string>
+    <string name="btn_settings">⚙ Cài đặt AI / API Sub</string>
+    <string name="btn_tv_guide">📺 Mẹo Fix TV 16:9</string>
+    <string name="btn_language_switch">🌐 VI / EN</string>
+    <string name="history_header">🕒 Lịch sử đã xem (bấm để xem tiếp)</string>
+    <string name="btn_clear_history">Xóa hết</string>
+    <string name="history_empty">Chưa có lịch sử. Phim mở từ CloudStream/Stremio/Nuvio, dán link hoặc mở file máy sẽ tự lưu tại đây.</string>
+    <string name="history_clear_title">Xóa toàn bộ lịch sử?</string>
+    <string name="history_clear_msg">Bạn có chắc muốn xóa tất cả link &amp; file đã xem gần đây không?</string>
+    <string name="btn_clear_confirm">Xóa hết</string>
+    <string name="btn_cancel">Hủy</string>
+    <string name="btn_close">Đóng</string>
+    <string name="btn_ok">Đã hiểu</string>
+    <string name="toast_enter_url">Vui lòng dán link stream trước!</string>
+    <string name="history_kind_local">📂 File máy</string>
+    <string name="history_kind_stream">🌐 Stream</string>
+    <string name="history_resume_tag"> • ▶ Xem tiếp %1$s%2$s</string>
+    <string name="history_last_sub">💬 Sub lần trước: %1$s</string>
+    <string name="history_sub_query">🔍 Từ khóa sub: %1$s</string>
+    <string name="quick_guide_title">Cách dùng với CloudStream / Stremio / Nuvio</string>
+    <string name="quick_guide_body">1. Vào Cài đặt của CloudStream / Stremio / Nuvio → chọn Trình phát ngoài (External Player) → chọn SubDub Player.\n2. Nguồn phụ đề Free-OSv3 chạy miễn phí không cần API key (có thể thêm key SubSource / SubDL / OpenSub trong Cài đặt).\n3. Ngôn ngữ phụ đề &amp; giọng đọc AI (Edge Neural, Google Speech, Google Translate) chọn tùy ý theo quốc gia trong Cài đặt.</string>
+    <string name="tv_guide_title">Mẹo Fix TV bị 3:2, kéo ngang &amp; lệch phải</string>
+    <string name="tv_guide_body">Khi mở video trong SubDub Player:\n\n1. Bấm phím OK / Chạm màn hình → chọn [Màn hình TV].\n2. Nếu phim 16:9 bị ép thành 3:2 → bấm [Khóa 16:9 (Fix 3:2)].\n3. Nếu hình bị kéo ngang / tràn cạnh phải → bấm [Fix lệch phải] hoặc chỉnh Co/giãn.\n4. Bấm [Lưu &amp; Đóng] → App sẽ tự động nhớ cài đặt này cho mọi phim sau!</string>
+    <string name="lang_dialog_title">Ngôn ngữ giao diện</string>
+    <string name="lang_auto">Theo hệ thống (Tự động)</string>
+    <string name="lang_english">English</string>
+    <string name="lang_vietnamese">Tiếng Việt</string>
+
+    <!-- Player Controls -->
+    <string name="btn_back">← Thoát</string>
+    <string name="btn_ai_on">AI Đọc: BẬT</string>
+    <string name="btn_ai_off">AI Đọc: TẮT</string>
+    <string name="btn_server">Server</string>
+    <string name="btn_search_sub">Tìm Sub</string>
+    <string name="btn_sub_style">Chỉnh Sub</string>
+    <string name="btn_display_fix">Màn hình TV</string>
+    <string name="btn_player_settings">Cài đặt</string>
+    <string name="sub_offset_fmt">Lệch: %+.1fs</string>
+    <string name="srt_none">SRT: Chưa có</string>
+    <string name="srt_embedded">SRT: Đính kèm</string>
+    <string name="srt_external">SRT: Load ngoài</string>
+    <string name="srt_dual">SRT: Song ngữ</string>
+    <string name="sub_status_none">Sub: Chưa có</string>
+    <string name="sub_status_embedded">Sub: Đính kèm (%1$s)</string>
+    <string name="sub_status_external">Sub ngoài: %1$s</string>
+    <string name="sub_status_dual">Song ngữ: %1$s + %2$s</string>
+    <string name="sub_in_video">trong video</string>
+    <string name="sub_from_app">từ app</string>
+    <string name="sub_preview_primary">Phụ đề chính (Tiếng Việt) — chỉnh cao thấp &amp; cỡ chữ</string>
+    <string name="sub_preview_secondary">Secondary subtitle (English) — Chế độ Song ngữ</string>
+    <string name="badge_ai_on">Đã BẬT AI đọc phụ đề</string>
+    <string name="badge_ai_off">Đã TẮT AI đọc phụ đề</string>
+    <string name="badge_saved_voice">Đã lưu cài đặt giọng đọc &amp; phụ đề</string>
+    <string name="badge_resumed_from">▶ Xem tiếp từ %1$s</string>
+    <string name="hud_brightness">☀ Độ sáng: %1$d%%</string>
+    <string name="hud_volume">🔊 Âm lượng: %1$d%%</string>
+
+    <!-- Subtitle Style Dialog -->
+    <string name="sub_style_title">Chỉnh Hiển Thị Phụ Đề</string>
+    <string name="sub_style_hint">Xem thay đổi trực tiếp trên màn hình phim</string>
+    <string name="sub_vis_on">Chữ phụ đề: ĐANG HIỆN</string>
+    <string name="sub_vis_off">Chữ phụ đề: ĐANG ẨN (AI vẫn đọc)</string>
+    <string name="dual_sub_on">Song ngữ (2 phụ đề): ĐANG BẬT</string>
+    <string name="dual_sub_off">Song ngữ (2 phụ đề): ĐANG TẮT</string>
+    <string name="dual_order_normal">Thứ tự: Sub 1 (Trắng) trên / Sub 2 (Vàng) dưới</string>
+    <string name="dual_order_swapped">Thứ tự: Sub 2 (Vàng) trên / Sub 1 (Trắng) dưới</string>
+    <string name="sub_size_label">Kích cỡ chữ: %1$d sp</string>
+    <string name="sub_height_label">Độ cao (từ đáy): %1$d dp</string>
+    <string name="btn_default">Mặc định</string>
+    <string name="btn_save_close">Lưu &amp; Đóng</string>
+
+    <!-- Display Adjust Dialog -->
+    <string name="display_title">Chỉnh Màn Hình / Fix TV kéo ngang &amp; lệch phải</string>
+    <string name="display_preset_16_9">Khóa 16:9 (Fix 3:2)</string>
+    <string name="display_preset_right">Fix lệch phải</string>
+    <string name="display_mode_label">Chế độ khung hình</string>
+    <string name="display_scale_x">Co/giãn ngang (scaleX): %.2f</string>
+    <string name="display_scale_y">Co/giãn dọc (scaleY): %.2f</string>
+    <string name="display_offset_x">Dịch ngang (trái/phải): %1$d px</string>
+    <string name="display_pad_right">Cắt lề phải (overscan): %1$d px</string>
+    <string name="display_offset_y">Dịch dọc (lên/xuống): %1$d px</string>
+    <string name="display_mode_fit">Exo chuẩn (Fit)</string>
+    <string name="display_mode_16_9">Khóa chuẩn 16:9</string>
+    <string name="display_mode_21_9">Khóa 21:9</string>
+    <string name="display_mode_4_3">Khóa 4:3</string>
+    <string name="display_mode_fill">Lấp đầy (Fill)</string>
+    <string name="display_mode_zoom">Phóng to (Zoom)</string>
+
+    <!-- Subtitle Search Dialog -->
+    <string name="search_sub_title">Tìm phụ đề (Free / SubSource / SubDL / OpenSub)</string>
+    <string name="search_query_hint">Tên tiếng Anh hoặc mã IMDb (tt…)…</string>
+    <string name="btn_search">Tìm</string>
+    <string name="btn_translate_gemini">Dịch sub hiện tại → VI (Gemini)</string>
+    <string name="target_primary">Nạp Sub 1 (Chính • AI đọc)</string>
+    <string name="target_primary_checked">✓ Nạp Sub 1 (Chính • AI đọc)</string>
+    <string name="target_secondary">Nạp Sub 2 (Song ngữ)</string>
+    <string name="target_secondary_checked">✓ Nạp Sub 2 (Song ngữ)</string>
+    <string name="tab_all">Tất cả</string>
+    <string name="tab_free">Free</string>
+
+    <!-- Settings Dialog -->
+    <string name="settings_title">Cài đặt Giọng AI, Ngôn ngữ &amp; API Sub</string>
+    <string name="settings_lan_starting">Nhập key từ ĐT (cùng Wi-Fi): đang khởi động…</string>
+    <string name="settings_lan_ready">Nhập Key từ ĐT (cùng Wi-Fi):\nMở trình duyệt → %1$s</string>
+    <string name="settings_lan_failed">Không mở được cổng Wi-Fi (hãy kiểm tra kết nối mạng).</string>
+    <string name="settings_app_lang_label">Ngôn ngữ giao diện (UI)</string>
+    <string name="settings_sub_lang_label">Ngôn ngữ tìm phụ đề (chọn nước tùy ý)</string>
+    <string name="settings_voice_section">Nguồn giọng đọc AI</string>
+    <string name="settings_edge_voice_btn">🎙 Giọng Edge AI: %1$s  ▾</string>
+    <string name="settings_gtts_lang_btn">🌐 Ngôn ngữ Google Translate TTS: %1$s  ▾</string>
+    <string name="settings_rb_edge">Microsoft Edge Neural AI (Giọng AI tự nhiên — chọn quốc gia bên dưới)</string>
+    <string name="settings_rb_google">Google Translate TTS (HTTPS ổn định — chọn ngôn ngữ bên dưới)</string>
+    <string name="settings_rb_system">TTS trên máy Android (Google Speech / Giọng hệ thống — chọn bên dưới)</string>
+    <string name="settings_system_voice_hint">Chọn giọng cụ thể trên máy (bấm để chọn &amp; nghe thử từng giọng):</string>
+    <string name="settings_scanning_voices">🎙 Đang quét giọng đọc trên máy… ▾</string>
+    <string name="btn_test_voice">🔊 Thử giọng đã chọn</string>
+    <string name="btn_open_tts_settings">⚙ Cài đặt TTS máy</string>
+    <string name="settings_duck_label">Âm lượng phim khi AI nói (Ducking): %1$d%%</string>
+    <string name="settings_rate_label">Tốc độ đọc cơ bản: %.2fx</string>
+    <string name="cb_auto_search">Tự động tìm phụ đề khi mở phim</string>
+    <string name="cb_show_sub_text">Hiện chữ phụ đề trên màn hình</string>
+    <string name="label_subdl_key">API Key SubDL (miễn phí - subdl.com, tùy chọn)</string>
+    <string name="hint_subdl_key">Dán SubDL API key…</string>
+    <string name="label_subsource_key">API Key SubSource (miễn phí 7200 lượt/ngày - subsource.net)</string>
+    <string name="hint_subsource_key">Dán SubSource API key…</string>
+    <string name="label_opensub_key">API Key OpenSubtitles REST v1 (tùy chọn)</string>
+    <string name="hint_opensub_key">Dán OpenSubtitles API key…</string>
+    <string name="label_gemini_key">API Key Gemini (tùy chọn dịch phụ đề AI)</string>
+    <string name="hint_gemini_key">Dán Gemini API key…</string>
+    <string name="btn_save_settings">Lưu cài đặt</string>
+    <string name="sample_tts_en">Hello! SubDub Player AI voice is working smoothly.</string>
+    <string name="sample_tts_vi">Xin chào, giọng đọc tiếng Việt đang hoạt động rất mượt mà.</string>
+</resources>

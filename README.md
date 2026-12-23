@@ -1,37 +1,110 @@
-# SubDub Player (Android Phone + Android TV / TV Box)
+<div align="center">
 
-External Video Player viết bằng **Kotlin + Media3 (ExoPlayer)** dùng kèm với **CloudStream / Stremio / Nuvio** — tích hợp sẵn **AI đọc phụ đề tiếng Việt (Edge Neural TTS)**, **tự động tìm phụ đề**, và **bộ công cụ Fix TV bị kéo ngang / lệch cạnh phải**.
+# 🎬 SubDub Player
 
-## Tính năng chính
-- **Tương thích cả Điện thoại lẫn Android TV / TV Box** (hỗ trợ cả cảm ứng lẫn điều khiển remote D-pad, có `LEANBACK_LAUNCHER` & TV banner).
-- **AI Đọc Phụ Đề (Auto-Dubbing)**:
-  - Kết nối thẳng **Microsoft Edge Neural TTS** (`vi-VN-HoaiMyNeural`, `vi-VN-NamMinhNeural`) không cần server trung gian.
-  - **Pre-fetch 4 câu tiếp theo** vào cache để phát tức thì, không trễ/khựng.
-  - **Tự tăng tốc nhẹ (tối đa 1.45x)** khi câu tiếng Việt dài hơn thời lượng hiển thị.
-  - **Audio Ducking mượt** (tự hạ âm lượng phim xuống ~22% khi AI nói, tăng lại 100% khi hết câu).
-  - Fallback tự động sang TTS mặc định của máy khi mất mạng hoặc lỗi Edge TTS.
-- **Tự tìm phụ đề khi CloudStream không đẩy link sub**:
-  - Hứng mọi extra chuẩn (`subs`, `subtitles_location`, `headers`, `title`).
-  - Tự động tìm qua **SubDL API** & **OpenSubtitles REST API v1** (ưu tiên tiếng Việt).
-  - Ô **Tìm Sub mini** ngay trong player + nút **`Sub -0.5s` / `Sub +0.5s`** chỉnh lệch trực tiếp.
-  - Tùy chọn **Dịch EN → VI bằng Gemini API**.
-- **Fix TV kéo ngang & lệch cạnh phải (Overscan / Geometry)**:
-  - Chỉnh trực tiếp lúc đang xem với **TextureView** (xem thay đổi theo thời gian thực):
-    - `scaleX` (thu/giãn ngang để sửa hình bị bẹt/kéo ngang)
-    - `scaleY` (thu/giãn dọc)
-    - `offsetX` / `offsetY` (dịch khung hình trái/phải/lên/xuống)
-    - `padRightPx` (cắt lề phải / overscan khi TV bị lệch cạnh phải)
-    - Chế độ khung hình: Fit / Fill / Zoom / 16:9 / 4:3 / Custom
-  - Tự động lưu vĩnh viễn trong máy.
+**AI Voice-Over Dubbing & Bilingual Dual-Subtitle Video Player for Android Phones & Android TV**
 
-## Cấu hình số hiệu & chữ ký
-- `applicationId`: `com.subdub.player`
-- `versionCode`: `1`
-- `versionName`: `1.0.0`
-- Xem hướng dẫn tạo keystore cố định để update đè không mất dữ liệu tại [`SIGNING_GUIDE.md`](SIGNING_GUIDE.md).
+[![Latest Release](https://img.shields.io/github/v/release/hanlap091019-sketch/TTSSUB?style=for-the-badge&color=38BDF8&label=Release)](https://github.com/hanlap091019-sketch/TTSSUB/releases/latest)
+[![Direct APK](https://img.shields.io/badge/Download-Direct%20APK-4ADE80?style=for-the-badge&logo=android&logoColor=black)](https://github.com/hanlap091019-sketch/TTSSUB/releases/latest/download/SubDubPlayer-latest.apk)
+[![Platform](https://img.shields.io/badge/Android-6.0%2B%20%7C%20Phone%20%26%20TV-0284C7?style=for-the-badge)](https://github.com/hanlap091019-sketch/TTSSUB/releases/latest)
+[![Kotlin](https://img.shields.io/badge/Kotlin-Media3%20ExoPlayer-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://github.com/hanlap091019-sketch/TTSSUB)
 
-## Build APK trên GitHub (không cần cài Android Studio nặng máy)
-1. Đẩy toàn bộ code này lên repo GitHub.
-2. (Khuyên dùng) Thêm 4 GitHub Secrets theo `SIGNING_GUIDE.md` để mọi bản APK sau có cùng chữ ký SHA-256.
-3. Vào tab **Actions** → tải file APK (`SubDubPlayer-v1.0.0-b1.apk`) trong mục **Artifacts**.
-4. Nếu push tag `v1.0.0` (VD: `git tag v1.0.0 && git push --tags`), GitHub tự tạo luôn trang **Release** kèm file APK.
+**🇬🇧 English** | **[🇻🇳 Tiếng Việt](README.vi.md)**
+
+</div>
+
+---
+
+**SubDub Player** is a lightweight, standalone **external video player** built with **Kotlin + Media3 (ExoPlayer)** for **Android phones, tablets, Android TV, and TV Boxes**. Designed to work seamlessly with **Stremio**, **CloudStream**, **Nuvio**, and local video files, it brings **real-time AI subtitle voice-over (auto-dubbing)**, **bilingual dual subtitles**, **multi-source subtitle search**, and **live TV display/aspect-ratio correction** in one app.
+
+---
+
+## ✨ Key Features
+
+### 🔊 Real-Time AI Subtitle Dubbing (Voice-Over)
+- **Microsoft Edge Neural TTS**: Connects directly via a **persistent reusable WebSocket** with a 6-cue lookahead cache for smooth, low-latency neural speech — no backend server or API key required.
+- **Google Speech Services / System TTS**: Supports offline & online system voices with **live self-calibrating dynamic auto-speedup** (up to `2.35x`) and smart sentence-tail protection so long lines never get cut off or fall behind.
+- **Google Translate TTS**: Built-in HTTPS voice option and automatic fallback.
+- **Smooth Audio Ducking**: Automatically lowers movie volume (configurable, default `22%`) while AI speaks and restores it smoothly when finished.
+- **Dynamic Speed Matching**: Measures actual spoken duration and available gap until the next line to keep dialogue perfectly in sync without chipmunk distortion (`pitch = 1.0`).
+
+### 💬 Bilingual Dual Subtitles & Cinema Styling
+- **Dual / Bilingual Mode**: Display two subtitles simultaneously — **Primary subtitle (crisp white)** on top and **Secondary subtitle (cinema gold)** underneath, with 1-tap top/bottom order swap.
+- **4 Effortless Ways to Go Bilingual**:
+  1. **Automatic with Embedded Subtitles**: Load an external subtitle as Sub 1 and the video's embedded subtitle track automatically appears as Sub 2.
+  2. **In-App Search Picker**: Load any online search result directly into **Sub 1 (Primary • AI-spoken)** or **Sub 2 (Secondary)**.
+  3. **Local `.srt` / `.vtt` / `.ass` Files**: Pick separate local subtitle files for Sub 1 and Sub 2.
+  4. **Gemini AI Translation**: Translating an English subtitle preserves the original text as Sub 2 for instant, perfectly synced bilingual viewing.
+- **Live Subtitle Customization**: Adjust **show/hide**, **font size** (`12sp`–`40sp`), **vertical height**, **bilingual toggle**, and **timing offset** (`-0.5s` / `+0.5s`) live over the playing video with transparent cinema-outlined text (no ugly black box).
+
+### 🔍 Built-In 4-Source Subtitle Search
+- Searches **4 subtitle providers in parallel**, organized into clean per-source tabs (`All` | `Free` | `SubSource` | `SubDL` | `OpenSub`):
+  - **Free (Zero API Key)**: Works out of the box with IMDb/Cinemeta matching.
+  - **SubSource API v1**, **SubDL**, and **OpenSubtitles** (optional free user API keys).
+- **Zero-Hassle TV Key Entry (LAN Web Config)**: Open a local Wi-Fi URL from your phone browser to paste API keys directly onto your Android TV / TV Box — no painful remote typing!
+
+### 📺 Built for Both Touch Phones & Android TV / TV Box
+- **Works as an External Player** for **Stremio**, **CloudStream** (including multi-server mirror lists & disguised HLS `.ts` streams), **Nuvio**, file managers, and Android Share sheets.
+- **Watch History & Auto-Resume**: Automatically saves playback position, stream headers, subtitle offset, and last loaded subtitle so you can jump right back in (`Resume`).
+- **Phone Touch Gestures**: Swipe left edge for **brightness**, right edge for **volume**, horizontal swipe to **seek**, and double-tap left/right for `±10s`.
+- **TV Remote D-Pad Ready**: Full Leanback launcher banner, clear high-contrast focus highlights, and full remote media-key support.
+- **TV Aspect-Ratio & Overscan Fix**: Real-time `16:9` lock (fixes TVs/boxes stretching 16:9 movies into 3:2), horizontal/vertical scale (`scaleX`/`scaleY`), position shift, and right-edge overscan trim — saved permanently.
+- **Bilingual App UI**: Supports **English** and **Vietnamese** automatically (plus an in-app language switcher in Settings).
+
+---
+
+## 📥 Download & Install
+
+Download the signed, **uncompressed APK** directly — no ZIP extraction needed:
+
+👉 **[Download SubDubPlayer-latest.apk](https://github.com/hanlap091019-sketch/TTSSUB/releases/latest/download/SubDubPlayer-latest.apk)**
+
+Or browse all versions on the **[Releases Page](https://github.com/hanlap091019-sketch/TTSSUB/releases/latest)**.
+
+> All official releases are signed with the same permanent certificate (`com.subdub.player`), so newer versions install directly over older ones without losing your settings or watch history.
+
+---
+
+## 🚀 Using as an External Player
+
+| App | How to Enable |
+| :--- | :--- |
+| **Stremio** | `Settings` → `Playback` / `Player` → enable **External Player** → pick **SubDub Player** |
+| **CloudStream** | `Settings` → `Player` → set **External Player** (or tap *Play in external player*) → pick **SubDub Player** |
+| **Nuvio** | `Settings` → `Playback` → `Player` → choose **External** (or long-press a stream → *Open in external player*) → pick **SubDub Player** |
+| **Local Files** | Open **SubDub Player** → tap **Open Local File** (or tap any video in your File Manager → *Open with SubDub Player*) |
+
+---
+
+## 🎮 Controls
+
+- **Phone**:
+  - **Tap screen**: Show / hide controls overlay
+  - **Double-tap left / right**: Rewind / forward `10s`
+  - **Swipe up/down (left side)**: Brightness
+  - **Swipe up/down (right side)**: Volume
+  - **Swipe left/right**: Scrub timeline
+- **Android TV / Remote**:
+  - **OK / Enter / Up / Down / Menu**: Open controls overlay
+  - **Left / Right**: Rewind / forward `10s`
+  - **Back**: Close overlay / exit player
+
+---
+
+## 🛠️ Building from Source
+
+```bash
+git clone https://github.com/hanlap091019-sketch/TTSSUB.git
+cd TTSSUB
+./gradlew assembleRelease
+```
+
+Requires **JDK 17** and **Android SDK API 35**. For custom release signing configuration, see [`SIGNING_GUIDE.md`](SIGNING_GUIDE.md).
+
+---
+
+<div align="center">
+
+If you find **SubDub Player** useful, consider giving it a ⭐ on GitHub!
+
+</div>

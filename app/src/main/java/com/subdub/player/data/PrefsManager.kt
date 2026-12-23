@@ -58,6 +58,14 @@ class PrefsManager(context: Context) {
         get() = prefs.getBoolean("auto_search_sub", true)
         set(value) = prefs.edit().putBoolean("auto_search_sub", value).apply()
 
+    var preferredSubLanguages: String
+        get() = prefs.getString("preferred_sub_languages", "VI,EN")?.ifBlank { "VI,EN" } ?: "VI,EN"
+        set(value) = prefs.edit().putString("preferred_sub_languages", value.trim().ifBlank { "VI,EN" }).apply()
+
+    var googleTtsLang: String
+        get() = prefs.getString("google_tts_lang", "vi")?.ifBlank { "vi" } ?: "vi"
+        set(value) = prefs.edit().putString("google_tts_lang", value.trim().ifBlank { "vi" }).apply()
+
     var showSubtitleText: Boolean
         get() = prefs.getBoolean("show_subtitle_text", true)
         set(value) = prefs.edit().putBoolean("show_subtitle_text", value).apply()
