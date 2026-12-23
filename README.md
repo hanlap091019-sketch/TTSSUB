@@ -76,6 +76,21 @@ Or browse all versions on the **[Releases Page](https://github.com/hanlap091019-
 
 ---
 
+## 📱 Send API Keys from Phone to Android TV (Same Wi-Fi)
+
+Typing long API keys on a TV remote is painful. SubDub Player includes a temporary **local Wi-Fi web config server** (runs **only** while the Settings dialog is open and shuts down automatically when closed):
+
+1. Make sure your **phone** and **Android TV / TV Box** are connected to the **same Wi-Fi network**.
+2. On your TV, open **SubDub Player** → open **⚙ AI Voice & Sub Settings** (keep the Settings window open on screen).
+3. Look at the blue banner at the top of Settings — it displays a local address such as **`http://192.168.1.x:8787`**.
+4. Open that URL in your **phone browser** (Chrome / Safari).
+5. Paste your optional free API keys (**SubSource**, **SubDL**, **OpenSubtitles**, **Gemini**) or pick voice/ducking settings, then tap **Save** — the TV updates instantly!
+6. Close Settings on your TV — the temporary local server shuts down immediately.
+
+> **Note:** You do **not** need any API keys to start! The built-in **Free-OSv3** subtitle tab and **Edge Neural AI / Google Speech** voices work out of the box with zero keys.
+
+---
+
 ## 🎮 Controls
 
 - **Phone**:

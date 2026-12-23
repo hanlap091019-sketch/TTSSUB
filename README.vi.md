@@ -71,6 +71,21 @@ Hoặc xem danh sách các phiên bản tại **[Trang Releases](https://github.
 
 ---
 
+## 📱 Gửi API Key Từ Điện Thoại Sang Android TV / TV Box (Qua Wi-Fi)
+
+Không cần bấm từng ký tự bằng remote TV — SubDub Player tích hợp sẵn **trang cấu hình Wi-Fi nội bộ** (chỉ bật khi bạn đang mở cửa sổ Cài đặt và tự tắt ngay khi đóng):
+
+1. Đảm bảo **điện thoại** và **Android TV / TV Box** đang bắt chung **1 mạng Wi-Fi**.
+2. Trên TV, mở **SubDub Player** → vào **⚙ Cài đặt AI / API Sub** (giữ nguyên cửa sổ Cài đặt đang mở trên màn hình).
+3. Xem dòng nền xanh ở trên cùng cửa sổ Cài đặt — app sẽ hiện địa chỉ nội bộ dạng **`http://192.168.1.x:8787`**.
+4. Mở trình duyệt trên **điện thoại** (Chrome / Safari) và gõ đúng địa chỉ đó vào thanh URL.
+5. Dán các API key miễn phí (tùy chọn: **SubSource**, **SubDL**, **OpenSubtitles**, **Gemini**) hoặc chỉnh giọng đọc → bấm **Lưu** là TV nhận cấu hình ngay lập tức!
+6. Đóng cửa sổ Cài đặt trên TV → cổng Wi-Fi tạm thời sẽ tự động đóng lại hoàn toàn.
+
+> **Lưu ý:** Không có API key app vẫn chạy bình thường! Tab phụ đề **Free** và các giọng đọc **Edge AI / Google Speech / Google Translate** đều miễn phí không cần key.
+
+---
+
 <div align="center">
 
 Nếu thấy **SubDub Player** hữu ích, hãy tặng dự án 1 ⭐ trên GitHub nhé!
