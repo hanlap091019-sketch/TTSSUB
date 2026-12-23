@@ -912,6 +912,7 @@ class PlayerActivity : AppCompatActivity() {
                         if (dur > 0L && abs(gestureTargetPosMs - gestureStartPosMs) >= 1000L) {
                             player?.seekTo(gestureTargetPosMs)
                             ttsEngine.reset()
+                            ttsEngine.prewarmFrom(subtitleCues, gestureTargetPosMs, subtitleOffsetMs)
                         }
                     }
                     if (gestureMode != GestureMode.NONE) {
@@ -961,6 +962,7 @@ class PlayerActivity : AppCompatActivity() {
                 ttsEngine.stopCurrent()
             } else {
                 ttsEngine.reloadVoice()
+                ttsEngine.prewarmFrom(subtitleCues, player?.currentPosition ?: 0L, subtitleOffsetMs)
             }
             updateAiButtonLabel()
             showBadge(if (prefs.aiDubEnabled) "Đã BẬT AI đọc phụ đề" else "Đã TẮT AI đọc phụ đề")
@@ -1023,6 +1025,7 @@ class PlayerActivity : AppCompatActivity() {
             handler.removeCallbacks(hideOverlayRunnable)
             SettingsDialog(this, prefs) {
                 ttsEngine.reloadVoice()
+                ttsEngine.prewarmFrom(subtitleCues, player?.currentPosition ?: 0L, subtitleOffsetMs)
                 updateAiButtonLabel()
                 showBadge("Đã lưu cài đặt giọng đọc")
             }.show()
@@ -1049,8 +1052,10 @@ class PlayerActivity : AppCompatActivity() {
                 val dur = player?.duration ?: 0L
                 val progress = sb?.progress ?: 0
                 if (dur > 0) {
-                    player?.seekTo((dur * progress) / 1000L)
+                    val targetPos = (dur * progress) / 1000L
+                    player?.seekTo(targetPos)
                     ttsEngine.reset()
+                    ttsEngine.prewarmFrom(subtitleCues, targetPos, subtitleOffsetMs)
                 }
                 resetHideTimer()
             }
@@ -1301,6 +1306,7 @@ class PlayerActivity : AppCompatActivity() {
 
         val aiNote = if (prefs.aiDubEnabled) "" else " • AI Đọc đang TẮT"
         showBadge("Đã nạp ${parsed.size} câu sub ($label)$aiNote")
+        ttsEngine.prewarmFrom(subtitleCues, player?.currentPosition ?: 0L, subtitleOffsetMs)
         updatePlaybackAndSubSync()
     }
 
@@ -1470,6 +1476,7 @@ class PlayerActivity : AppCompatActivity() {
         val target = (exo.currentPosition + deltaMs).coerceIn(0L, exo.duration.coerceAtLeast(0L))
         exo.seekTo(target)
         ttsEngine.reset()
+        ttsEngine.prewarmFrom(subtitleCues, target, subtitleOffsetMs)
         showBadge(if (deltaMs > 0) "+${deltaMs / 1000}s" else "${deltaMs / 1000}s")
     }
 

@@ -117,14 +117,19 @@ class SettingsDialog(
             binding.tvTestVoiceStatus.text = "Đang kết nối $label..."
             dialogScope.launch {
                 val client = EdgeTtsClient(context.cacheDir)
-                val file = if (isGoogle) {
-                    client.synthesizeViaGoogleFallback(testText, "vi")
-                } else {
-                    client.synthesizeToFile(
-                        text = testText,
-                        voice = selectedVoice,
-                        ratePercent = 5
-                    )
+                val (file, errMsg) = try {
+                    val f = if (isGoogle) {
+                        client.synthesizeViaGoogleFallback(testText, "vi")
+                    } else {
+                        client.synthesizeToFile(
+                            text = testText,
+                            voice = selectedVoice,
+                            ratePercent = 5
+                        )
+                    }
+                    f to client.lastError
+                } finally {
+                    client.close()
                 }
                 binding.btnTestVoice.isEnabled = true
                 if (file != null && file.exists()) {
@@ -152,7 +157,7 @@ class SettingsDialog(
                         binding.tvTestVoiceStatus.text = "Lỗi phát MP3: ${e.message}"
                     }
                 } else {
-                    binding.tvTestVoiceStatus.text = "Lỗi: ${client.lastError ?: "Không rõ"}"
+                    binding.tvTestVoiceStatus.text = "Lỗi: ${errMsg ?: "Không rõ"}"
                 }
             }
         }

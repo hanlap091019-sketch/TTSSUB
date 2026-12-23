@@ -3,6 +3,8 @@ package com.subdub.player.tts
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.media.PlaybackParams
+import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import com.subdub.player.data.PrefsManager
@@ -18,16 +20,19 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Coordinates subtitle AI dubbing:
- * - Binds directly to Google Speech Services ("com.google.android.tts") when installed (supports Northern VN voices!)
- * - Uses deduplicated 3-cue ahead prefetch via EdgeTtsClient so upcoming lines are ALREADY cached on disk (0ms start)
- * - Never cancels an already in-flight prefetch when the next cue becomes active
- * - Fast 3.5s timeout on Edge TTS with instant HTTPS Google Translate / System TTS fallback so no line is ever skipped
- * - Starts MediaPlayer BEFORE applying PlaybackParams speed adjustment
+ * Coordinates subtitle AI dubbing for Edge Neural AI, Google Speech Services (TTS máy),
+ * and Google Translate TTS:
+ * - Uses persistent WebSocket 6-cue lookahead prefetch via EdgeTtsClient (0ms start on cached lines)
+ * - Computes exact available window until the NEXT subtitle cue (borrowing silent gaps cleanly)
+ * - Dynamic auto-speedup for BOTH Google Voice (system TTS, up to 2.35x with live self-calibration!)
+ *   and MP3 playback (Edge/Google Translate, up to 2.15x with pitch=1.0f) so long sentences NEVER miss
+ * - Smart tail protection on System TTS so the last word of a cue isn't abruptly cut off
+ * - Instant zero-latency fallback to calibrated System TTS if an uncached Edge line times out
  */
 class TtsPlaybackEngine(
     context: Context,
@@ -49,6 +54,27 @@ class TtsPlaybackEngine(
     private var isCurrentlyDucking = false
     private var announcedSpeaking = false
 
+    // Live self-calibrating speech timing for Google Speech Services / System TTS
+    private data class UtteranceMetric(
+        val wordCount: Int,
+        val pauseMs: Long,
+        val usedRate: Float,
+        @Volatile var startElapsedMs: Long = 0L,
+        @Volatile var estimatedEndElapsedMs: Long = 0L
+    )
+
+    private val utteranceMetrics = ConcurrentHashMap<String, UtteranceMetric>()
+
+    @Volatile
+    private var activeSystemUtteranceId: String? = null
+
+    @Volatile
+    private var activeSystemEstimatedEndMs: Long = 0L
+
+    // Vietnamese Google Speech default at 1.0x (~265ms/syllable); auto-calibrates via EMA on every completed line
+    @Volatile
+    private var calibratedMsPerWord: Float = 265f
+
     init {
         systemTts = SystemTtsHelper.create(context) { tts, label, success ->
             systemTts = tts
@@ -58,16 +84,74 @@ class TtsPlaybackEngine(
                 applySystemVoice()
                 tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {
+                        val now = SystemClock.elapsedRealtime()
+                        if (utteranceId != null) {
+                            utteranceMetrics[utteranceId]?.let { m ->
+                                m.startElapsedMs = now
+                                val estDur = ((m.wordCount * calibratedMsPerWord + m.pauseMs) / m.usedRate).toLong()
+                                m.estimatedEndElapsedMs = now + estDur
+                                activeSystemUtteranceId = utteranceId
+                                activeSystemEstimatedEndMs = m.estimatedEndElapsedMs
+                            }
+                        }
                         scope.launch { setDucking(true) }
                     }
 
                     override fun onDone(utteranceId: String?) {
-                        scope.launch { setDucking(false) }
+                        val now = SystemClock.elapsedRealtime()
+                        if (utteranceId != null) {
+                            val m = utteranceMetrics.remove(utteranceId)
+                            if (m != null && m.startElapsedMs > 0L && m.wordCount >= 4) {
+                                val actualMs = now - m.startElapsedMs
+                                if (actualMs in 450L..12_000L) {
+                                    val normalized1x = (actualMs * m.usedRate) - m.pauseMs
+                                    val measuredPerWord = (normalized1x / m.wordCount.toFloat()).coerceIn(170f, 380f)
+                                    calibratedMsPerWord = calibratedMsPerWord * 0.72f + measuredPerWord * 0.28f
+                                }
+                            }
+                            if (activeSystemUtteranceId == utteranceId) {
+                                activeSystemUtteranceId = null
+                                activeSystemEstimatedEndMs = 0L
+                            }
+                        }
+                        scope.launch {
+                            if (activeSystemUtteranceId == null && mediaPlayer == null) {
+                                setDucking(false)
+                            }
+                        }
                     }
 
                     @Deprecated("Deprecated in Java")
                     override fun onError(utteranceId: String?) {
-                        scope.launch { setDucking(false) }
+                        if (utteranceId != null) {
+                            utteranceMetrics.remove(utteranceId)
+                            if (activeSystemUtteranceId == utteranceId) {
+                                activeSystemUtteranceId = null
+                                activeSystemEstimatedEndMs = 0L
+                            }
+                        }
+                        scope.launch {
+                            if (activeSystemUtteranceId == null && mediaPlayer == null) {
+                                setDucking(false)
+                            }
+                        }
+                    }
+
+                    override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                        if (utteranceId != null) {
+                            utteranceMetrics.remove(utteranceId)
+                            if (activeSystemUtteranceId == utteranceId) {
+                                activeSystemUtteranceId = null
+                                activeSystemEstimatedEndMs = 0L
+                            }
+                        }
+                        if (!interrupted) {
+                            scope.launch {
+                                if (activeSystemUtteranceId == null && mediaPlayer == null) {
+                                    setDucking(false)
+                                }
+                            }
+                        }
                     }
                 })
             }
@@ -76,6 +160,7 @@ class TtsPlaybackEngine(
 
     fun reloadVoice() {
         announcedSpeaking = false
+        calibratedMsPerWord = 265f
         applySystemVoice()
         reset()
     }
@@ -102,19 +187,46 @@ class TtsPlaybackEngine(
     fun reset() {
         lastSpokenCueIndex = -1
         lastRawText = ""
+        edgeClient.cancelPrefetch()
         stopCurrent()
     }
 
     fun stopCurrent() {
         speakJob?.cancel()
         speakJob = null
+        stopMediaPlayerOnly()
+        activeSystemUtteranceId = null
+        activeSystemEstimatedEndMs = 0L
+        utteranceMetrics.clear()
+        runCatching { systemTts?.stop() }
+        setDucking(false)
+    }
+
+    private fun stopMediaPlayerOnly() {
         runCatching {
             mediaPlayer?.stop()
             mediaPlayer?.release()
         }
         mediaPlayer = null
-        runCatching { systemTts?.stop() }
-        setDucking(false)
+    }
+
+    /**
+     * Pre-warms the persistent Edge/Google cache right after loading a subtitle file or seeking,
+     * so even the very first upcoming cue plays with 0ms latency.
+     */
+    fun prewarmFrom(cues: List<SubtitleCue>, currentPositionMs: Long, offsetMs: Long) {
+        if (!prefs.aiDubEnabled || cues.isEmpty()) return
+        val engine = prefs.ttsEngine
+        if (engine != "edge" && engine != "google") return
+
+        val effectivePos = currentPositionMs - offsetMs
+        val startIdx = cues.indexOfFirst { it.endMs >= effectivePos }.takeIf { it >= 0 } ?: return
+        val upcomingTexts = buildList {
+            for (i in 0 until PREFETCH_AHEAD_COUNT) {
+                cues.getOrNull(startIdx + i)?.cleanText?.takeIf { it.isNotBlank() }?.let { add(it) }
+            }
+        }
+        triggerAheadPrefetch(upcomingTexts)
     }
 
     /**
@@ -126,12 +238,13 @@ class TtsPlaybackEngine(
         lastSpokenCueIndex = activeIndex
 
         val cue = cues[activeIndex]
-        val upcoming = buildList {
-            for (i in 1..3) {
-                cues.getOrNull(activeIndex + i)?.let { add(it) }
+        val availableMs = computeAvailableWindowMs(cues, activeIndex)
+        val upcomingTexts = buildList {
+            for (i in 1..PREFETCH_AHEAD_COUNT) {
+                cues.getOrNull(activeIndex + i)?.cleanText?.takeIf { it.isNotBlank() }?.let { add(it) }
             }
         }
-        speakCue(cue, upcoming)
+        speakCue(cue, availableMs, upcomingTexts)
     }
 
     /**
@@ -143,7 +256,7 @@ class TtsPlaybackEngine(
         val clean = com.subdub.player.subtitle.SrtParser.cleanForSpeech(rawText)
         if (clean.isBlank() || clean == lastRawText) return
         lastRawText = clean
-        val estDurationMs = (clean.length * 65L).coerceIn(1400L, 6500L)
+        val estDurationMs = (clean.length * 62L).coerceIn(1400L, 6000L)
         speakCue(
             cue = SubtitleCue(
                 index = -1,
@@ -152,85 +265,127 @@ class TtsPlaybackEngine(
                 rawText = rawText,
                 cleanText = clean
             ),
-            upcoming = emptyList()
+            availableMs = estDurationMs,
+            upcomingTexts = emptyList()
         )
     }
 
-    private fun triggerAheadPrefetch(upcoming: List<SubtitleCue>) {
-        if (upcoming.isEmpty()) return
-        val engine = prefs.ttsEngine
-        if (engine != "edge" && engine != "google") return
-        val ratePercent = ((prefs.baseSpeechRate - 1.0f) * 100f).roundToInt().coerceIn(-25, 50)
-        val voice = prefs.edgeVoice
-
-        for (nextCue in upcoming) {
-            val nextText = nextCue.cleanText
-            if (nextText.isBlank()) continue
-            if (engine == "google") {
-                edgeClient.prefetchGoogle(nextText, "vi")
-            } else {
-                edgeClient.prefetch(nextText, voice, ratePercent)
-            }
+    /**
+     * Computes how many milliseconds this cue actually has before colliding with the next cue.
+     * - Tight/overlapping dialogue: strictly fits before nextCue.startMs - 160ms
+     * - Dialogue with silent pause after it: borrows up to 1.3s of silence so voice stays natural
+     */
+    private fun computeAvailableWindowMs(cues: List<SubtitleCue>, activeIndex: Int): Long {
+        val cue = cues[activeIndex]
+        val cueDur = cue.durationMs.coerceAtLeast(800L)
+        val nextCue = cues.getOrNull(activeIndex + 1)
+        return if (nextCue != null) {
+            val gapToNextStart = (nextCue.startMs - cue.startMs).coerceAtLeast(750L)
+            minOf(cueDur + 1300L, gapToNextStart - 160L).coerceAtLeast(750L)
+        } else {
+            cueDur + 1200L
         }
     }
 
-    private fun speakCue(cue: SubtitleCue, upcoming: List<SubtitleCue>) {
-        speakJob?.cancel()
-        runCatching {
-            mediaPlayer?.stop()
-            mediaPlayer?.release()
+    private fun triggerAheadPrefetch(upcomingTexts: List<String>) {
+        if (upcomingTexts.isEmpty()) return
+        val engine = prefs.ttsEngine
+        if (engine != "edge" && engine != "google") return
+        val ratePercent = ((prefs.baseSpeechRate - 1.0f) * 100f).roundToInt().coerceIn(-25, 50)
+        if (engine == "google") {
+            edgeClient.updateGooglePrefetchWindow(upcomingTexts, "vi")
+        } else {
+            edgeClient.updateEdgePrefetchWindow(upcomingTexts, prefs.edgeVoice, ratePercent)
         }
-        mediaPlayer = null
+    }
+
+    private fun speakCue(cue: SubtitleCue, availableMs: Long, upcomingTexts: List<String>) {
+        speakJob?.cancel()
 
         val text = cue.cleanText
         if (text.isBlank()) return
 
         if (prefs.ttsEngine == "system") {
+            stopMediaPlayerOnly()
             announceOnce(systemEngineLabel)
-            speakWithSystemTts(text)
+            speakWithSystemTts(text, availableMs)
             return
         }
 
+        val startedAtMs = SystemClock.elapsedRealtime()
         speakJob = scope.launch {
             if (prefs.ttsEngine == "google") {
-                val file = withTimeoutOrNull(3500L) {
-                    edgeClient.synthesizeViaGoogleFallback(text, "vi")
+                // Fast path: check disk cache first (0ms)
+                var file = edgeClient.getCachedGoogleFile(text, "vi")
+                if (file == null) {
+                    val waitBudget = minOf(2200L, (availableMs * 0.65).toLong()).coerceIn(950L, 2200L)
+                    file = withTimeoutOrNull(waitBudget) {
+                        edgeClient.synthesizeViaGoogleFallback(text, "vi")
+                    }
                 }
-                triggerAheadPrefetch(upcoming)
+                triggerAheadPrefetch(upcomingTexts)
+
+                val elapsed = SystemClock.elapsedRealtime() - startedAtMs
+                val remainingMs = (availableMs - elapsed).coerceAtLeast(700L)
                 if (file != null && file.exists()) {
                     announceOnce("Google TTS")
-                    val played = playMp3File(file, cue.durationMs, baseSpeed = prefs.baseSpeechRate)
-                    if (!played) speakWithSystemTts(text)
+                    val played = playMp3File(file, remainingMs, baseSpeed = prefs.baseSpeechRate)
+                    if (!played) speakWithSystemTts(text, remainingMs)
                 } else {
-                    speakWithSystemTts(text)
+                    speakWithSystemTts(text, remainingMs)
                 }
                 return@launch
             }
 
-            // Default: Edge Neural AI (awaits already-prefetched Deferred if in-flight!)
+            // Default: Edge Neural AI (persistent WebSocket + 6-cue lookahead cache!)
             val ratePercent = ((prefs.baseSpeechRate - 1.0f) * 100f).roundToInt().coerceIn(-25, 50)
-            var usedGoogleFallback = false
-            var file = withTimeoutOrNull(3500L) {
-                edgeClient.synthesizeToFile(text, prefs.edgeVoice, ratePercent)
-            }
-            // Start ahead-prefetch for the next 3 cues immediately (never cancels in-flight!)
-            triggerAheadPrefetch(upcoming)
+            val voice = prefs.edgeVoice
 
-            if (file == null || !file.exists()) {
-                // Fast HTTPS fallback so this line is NEVER skipped in silence
-                usedGoogleFallback = true
-                file = withTimeoutOrNull(3000L) {
-                    edgeClient.synthesizeViaGoogleFallback(text, "vi")
+            // Fast path: already cached on disk by our 6-cue lookahead worker -> 0ms!
+            var file = edgeClient.getCachedEdgeFile(text, voice, ratePercent)
+            var usedFallback = false
+
+            if (file == null) {
+                val waitBudget = minOf(2100L, (availableMs * 0.65).toLong()).coerceIn(950L, 2100L)
+                file = withTimeoutOrNull(waitBudget) {
+                    edgeClient.synthesizeToFile(text, voice, ratePercent, highPriority = true)
                 }
             }
 
+            // Keep the persistent WebSocket fed with the next 6 cues immediately
+            triggerAheadPrefetch(upcomingTexts)
+
+            val elapsed = SystemClock.elapsedRealtime() - startedAtMs
+            val remainingMs = (availableMs - elapsed).coerceAtLeast(700L)
+
             if (file != null && file.exists()) {
-                announceOnce(if (usedGoogleFallback) "Google TTS (dự phòng)" else "Edge AI")
-                val baseSpeed = if (usedGoogleFallback) prefs.baseSpeechRate else 1.0f
-                val played = playMp3File(file, cue.durationMs, baseSpeed = baseSpeed)
-                if (!played) speakWithSystemTts(text)
+                announceOnce("Edge AI")
+                val played = playMp3File(file, remainingMs, baseSpeed = 1.0f)
+                if (!played) speakWithSystemTts(text, remainingMs)
+                return@launch
+            }
+
+            // Uncached Edge line missed its deadline -> instant 0ms fallback to calibrated System TTS if ready!
+            if (systemTtsReady) {
+                stopMediaPlayerOnly()
+                announceOnce("$systemEngineLabel (dự phòng)")
+                speakWithSystemTts(text, remainingMs)
+                return@launch
+            }
+
+            // Otherwise quick HTTPS Google Translate fallback
+            usedFallback = true
+            val gFile = withTimeoutOrNull(1800L) {
+                edgeClient.synthesizeViaGoogleFallback(text, "vi")
+            }
+            val elapsed2 = SystemClock.elapsedRealtime() - startedAtMs
+            val remainingMs2 = (availableMs - elapsed2).coerceAtLeast(700L)
+            if (gFile != null && gFile.exists()) {
+                announceOnce(if (usedFallback) "Google TTS (dự phòng)" else "Edge AI")
+                val played = playMp3File(gFile, remainingMs2, baseSpeed = prefs.baseSpeechRate)
+                if (!played) speakWithSystemTts(text, remainingMs2)
             } else {
-                speakWithSystemTts(text)
+                speakWithSystemTts(text, remainingMs2)
             }
         }
     }
@@ -244,11 +399,12 @@ class TtsPlaybackEngine(
 
     private suspend fun playMp3File(
         file: File,
-        targetDurationMs: Long,
+        availableWindowMs: Long,
         baseSpeed: Float = 1.0f
     ): Boolean =
         withContext(Dispatchers.Main.immediate) {
             runCatching {
+                stopMediaPlayerOnly()
                 val mp = MediaPlayer().apply {
                     setAudioAttributes(
                         AudioAttributes.Builder()
@@ -263,12 +419,12 @@ class TtsPlaybackEngine(
                     setOnCompletionListener {
                         it.release()
                         if (mediaPlayer === it) mediaPlayer = null
-                        setDucking(false)
+                        if (activeSystemUtteranceId == null) setDucking(false)
                     }
                     setOnErrorListener { player, what, extra ->
                         player.release()
                         if (mediaPlayer === player) mediaPlayer = null
-                        setDucking(false)
+                        if (activeSystemUtteranceId == null) setDucking(false)
                         onStatusMessage("Lỗi phát audio TTS ($what/$extra)")
                         true
                     }
@@ -277,19 +433,24 @@ class TtsPlaybackEngine(
                 setDucking(true)
                 mp.start()
 
-                // Apply speed adjustment ONLY AFTER start() so OEM MediaPlayers never stall or mute
+                // Apply speed adjustment ONLY AFTER start() so OEM MediaPlayers never stall or mute.
+                // Dynamically speeds up long lines up to 2.15x (keeping pitch=1.0f natural!) so nothing gets clipped.
                 val audioMs = mp.duration.toLong().coerceAtLeast(1L)
-                val safeTarget = targetDurationMs.coerceAtLeast(900L)
+                val safeWindow = availableWindowMs.coerceAtLeast(750L)
                 val safeBase = baseSpeed.coerceIn(0.75f, 1.6f)
                 val effectiveAudioMs = (audioMs / safeBase).toLong()
-                val speed = if (effectiveAudioMs > safeTarget + 250L) {
-                    (audioMs.toFloat() / safeTarget.toFloat()).coerceIn(safeBase, 1.55f)
+                val speed = if (effectiveAudioMs > safeWindow) {
+                    ((audioMs.toFloat() / safeWindow.toFloat()) * 1.04f).coerceIn(safeBase, 2.15f)
                 } else {
                     safeBase
                 }
                 if (abs(speed - 1.0f) > 0.04f) {
                     runCatching {
-                        mp.playbackParams = mp.playbackParams.setSpeed(speed)
+                        val params = PlaybackParams()
+                            .setSpeed(speed)
+                            .setPitch(1.0f)
+                            .setAudioFallbackMode(PlaybackParams.AUDIO_FALLBACK_MODE_DEFAULT)
+                        mp.playbackParams = params
                     }
                 }
                 true
@@ -300,14 +461,73 @@ class TtsPlaybackEngine(
             }
         }
 
-    private fun speakWithSystemTts(text: String) {
-        if (!systemTtsReady) {
+    /**
+     * Speaks with Android System TTS / Google Speech Services using:
+     * - Zero per-line IPC voice lookup (voice is already applied on init/reload)
+     * - Self-calibrated Vietnamese speaking speed estimator
+     * - Dynamic auto-speedup up to 2.35x so long sentences finish BEFORE the next subtitle cue
+     * - Smart tail protection: uses QUEUE_ADD if the previous cue has <=450ms left and enough room remains
+     */
+    private fun speakWithSystemTts(text: String, availableWindowMs: Long) {
+        val tts = systemTts
+        if (!systemTtsReady || tts == null) {
             onStatusMessage("TTS máy chưa sẵn sàng — hãy kiểm tra Cài đặt TTS Android")
             return
         }
-        applySystemVoice()
-        systemTts?.setSpeechRate(prefs.baseSpeechRate.coerceIn(0.75f, 1.6f))
-        systemTts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, UUID.randomUUID().toString())
+
+        val now = SystemClock.elapsedRealtime()
+        val prevRemainingMs = if (activeSystemUtteranceId != null) {
+            (activeSystemEstimatedEndMs - now).coerceAtLeast(0L)
+        } else {
+            0L
+        }
+
+        val useQueueAdd = prevRemainingMs in 40L..450L && (availableWindowMs - prevRemainingMs) >= 850L
+        val effectiveWindowMs = if (useQueueAdd) {
+            (availableWindowMs - prevRemainingMs).coerceAtLeast(750L)
+        } else {
+            availableWindowMs.coerceAtLeast(750L)
+        }
+
+        val stats = analyzeVietnameseSpeech(text)
+        val baseRate = prefs.baseSpeechRate.coerceIn(0.75f, 1.6f)
+        val estAt1xMs = (stats.wordCount * calibratedMsPerWord) + stats.pauseMs + 180f
+        val estAtBaseMs = estAt1xMs / baseRate
+
+        val finalRate = if (estAtBaseMs > effectiveWindowMs) {
+            ((estAt1xMs / effectiveWindowMs.toFloat()) * 1.07f).coerceIn(baseRate, 2.35f)
+        } else {
+            baseRate
+        }
+
+        val utteranceId = UUID.randomUUID().toString()
+        utteranceMetrics[utteranceId] = UtteranceMetric(
+            wordCount = stats.wordCount,
+            pauseMs = stats.pauseMs,
+            usedRate = finalRate
+        )
+        if (!useQueueAdd) {
+            activeSystemUtteranceId = utteranceId
+            activeSystemEstimatedEndMs = now + (estAt1xMs / finalRate).toLong()
+        }
+
+        tts.setSpeechRate(finalRate)
+        val queueMode = if (useQueueAdd) TextToSpeech.QUEUE_ADD else TextToSpeech.QUEUE_FLUSH
+        tts.speak(text, queueMode, null, utteranceId)
+    }
+
+    private data class SpeechStats(val wordCount: Int, val pauseMs: Long)
+
+    private fun analyzeVietnameseSpeech(text: String): SpeechStats {
+        val words = text.trim().split(Regex("""\s+""")).count { it.isNotEmpty() }.coerceAtLeast(1)
+        var pauseMs = 0L
+        for (ch in text) {
+            when (ch) {
+                ',', ';', ':', '–', '-' -> pauseMs += 110L
+                '.', '!', '?', '…' -> pauseMs += 200L
+            }
+        }
+        return SpeechStats(wordCount = words, pauseMs = pauseMs.coerceAtMost(900L))
     }
 
     private fun setDucking(duck: Boolean) {
@@ -322,5 +542,9 @@ class TtsPlaybackEngine(
         runCatching { systemTts?.shutdown() }
         systemTts = null
         scope.cancel()
+    }
+
+    companion object {
+        private const val PREFETCH_AHEAD_COUNT = 6
     }
 }
