@@ -61,8 +61,16 @@ class MainActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
             prefs.lastUrl = url
+            val existing = prefs.getWatchHistory().firstOrNull { it.url == url }
             val title = binding.etVideoTitle.text.toString().trim()
-            launchPlayer(Uri.parse(url), title)
+                .ifBlank { existing?.title.orEmpty() }
+            launchPlayer(
+                uri = Uri.parse(url),
+                title = title,
+                headers = existing?.headers ?: emptyMap(),
+                startPositionMs = existing?.positionMs ?: 0L,
+                historyItem = existing
+            )
         }
 
         binding.btnOpenFile.setOnClickListener {
@@ -128,7 +136,7 @@ class MainActivity : AppCompatActivity() {
             val progressTag = if (item.positionMs > 3000L) {
                 val posStr = formatTime(item.positionMs)
                 val durStr = if (item.durationMs > 0L) " / ${formatTime(item.durationMs)}" else ""
-                " • Đang xem: $posStr$durStr"
+                " • ▶ Xem tiếp $posStr$durStr"
             } else {
                 ""
             }

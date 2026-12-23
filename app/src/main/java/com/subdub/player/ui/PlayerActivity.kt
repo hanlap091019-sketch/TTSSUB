@@ -12,13 +12,16 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Parcelable
+import android.os.SystemClock
 import android.provider.OpenableColumns
+import android.util.TypedValue
 import android.view.GestureDetector
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import android.widget.FrameLayout
 import android.widget.SeekBar
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
@@ -150,6 +153,7 @@ class PlayerActivity : AppCompatActivity() {
         setupControls()
         binding.playerView.subtitleView?.visibility = View.GONE
         applyDisplaySettings(prefs.getDisplaySettings())
+        applySubtitleStyle(previewMode = false)
         handlePlayerIntent(intent)
     }
 
@@ -178,6 +182,8 @@ class PlayerActivity : AppCompatActivity() {
     private var currentMirrorIndex: Int = 0
     private var autoFailedMirrorsCount: Int = 0
     private var pendingStartPositionMs: Long = 0L
+    private var isPreviewingSubStyle: Boolean = false
+    private var lastHistorySaveElapsedMs: Long = 0L
 
     @Suppress("DEPRECATION")
     private fun extractVideoUri(intent: Intent): Uri? {
@@ -218,6 +224,16 @@ class PlayerActivity : AppCompatActivity() {
         return 0L
     }
 
+    private fun resolveResumePositionFromHistory(urlStr: String): Long {
+        val hist = prefs.getWatchHistory().firstOrNull { it.url == urlStr } ?: return 0L
+        if (hist.positionMs <= 3000L) return 0L
+        // If user already finished >98% (within last 10s of video), start fresh from 0
+        if (hist.durationMs > 30_000L && hist.positionMs >= hist.durationMs - 10_000L) {
+            return 0L
+        }
+        return hist.positionMs
+    }
+
     private fun handlePlayerIntent(intent: Intent) {
         val uri = extractVideoUri(intent) ?: run {
             showBadge("Không nhận được link video!")
@@ -234,6 +250,7 @@ class PlayerActivity : AppCompatActivity() {
         subtitleSourceName = ""
         hasEmbeddedTextTrack = false
         embeddedTrackLabel = ""
+        lastHistorySaveElapsedMs = 0L
         updateSubtitleStatusUi()
 
         returnResultRequested = intent.getBooleanExtra("return_result", false)
@@ -258,12 +275,18 @@ class PlayerActivity : AppCompatActivity() {
             if (parsedMirrors.size > 1) {
                 binding.btnSwitchServer.visibility = View.VISIBLE
             }
+            if (pendingStartPositionMs <= 3000L) {
+                pendingStartPositionMs = resolveResumePositionFromHistory(parsedMirrors.first().url)
+            }
             playMirrorAt(0)
         } else {
             currentUri = uri
             videoTitle = extractTitle(intent, uri)
             parsedQuery = subRepo.parseMediaQuery(videoTitle)
             binding.tvPlayerTitle.text = videoTitle.ifBlank { uri.lastPathSegment ?: "Đang phát" }
+            if (pendingStartPositionMs <= 3000L) {
+                pendingStartPositionMs = resolveResumePositionFromHistory(uri.toString())
+            }
             val detectedMime = detectMimeType(uri, intent.type)
             initPlayer(uri, headers, forcedMimeType = detectedMime)
         }
@@ -535,17 +558,31 @@ class PlayerActivity : AppCompatActivity() {
             .build()
             .also { exo ->
                 binding.playerView.player = exo
-                exo.setMediaSource(mediaSource)
-                if (pendingStartPositionMs > 3000L) {
-                    exo.seekTo(pendingStartPositionMs)
-                    pendingStartPositionMs = 0L
-                }
+                val initialStartPos = if (pendingStartPositionMs > 3000L) pendingStartPositionMs else C.TIME_UNSET
+                exo.setMediaSource(mediaSource, initialStartPos)
                 exo.prepare()
                 exo.playWhenReady = true
                 exo.addListener(object : Player.Listener {
                     override fun onPlaybackStateChanged(playbackState: Int) {
                         binding.progressLoading.visibility =
                             if (playbackState == Player.STATE_BUFFERING) View.VISIBLE else View.GONE
+
+                        if (playbackState == Player.STATE_READY && pendingStartPositionMs > 3000L) {
+                            val dur = exo.duration
+                            val target = if (dur > 10_000L) {
+                                pendingStartPositionMs.coerceAtMost(dur - 4000L).coerceAtLeast(0L)
+                            } else {
+                                pendingStartPositionMs
+                            }
+                            pendingStartPositionMs = 0L
+                            if (target > 3000L) {
+                                if (abs(exo.currentPosition - target) > 2500L) {
+                                    exo.seekTo(target)
+                                }
+                                ttsEngine.prewarmFrom(subtitleCues, target, subtitleOffsetMs)
+                                showBadge("▶ Xem tiếp từ ${formatTime(target)}")
+                            }
+                        }
                     }
 
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -615,7 +652,7 @@ class PlayerActivity : AppCompatActivity() {
                             if (exo.isPlaying) {
                                 ttsEngine.speakEmbeddedText(text)
                             }
-                        } else {
+                        } else if (!isPreviewingSubStyle) {
                             binding.tvSubtitleOverlay.visibility = View.GONE
                         }
                     }
@@ -1014,6 +1051,36 @@ class PlayerActivity : AppCompatActivity() {
             resetHideTimer()
         }
 
+        binding.btnSubStyle.setOnClickListener {
+            handler.removeCallbacks(hideOverlayRunnable)
+            hideControls()
+            isPreviewingSubStyle = true
+            applySubtitleStyle(previewMode = true)
+            SubtitleStyleDialog(
+                context = this,
+                prefs = prefs,
+                onStyleChanged = { applySubtitleStyle(previewMode = true) },
+                onClosed = {
+                    isPreviewingSubStyle = false
+                    if (!prefs.showSubtitleText) {
+                        binding.tvSubtitleOverlay.visibility = View.GONE
+                    } else if (subtitleCues.isNotEmpty()) {
+                        val pos = player?.currentPosition?.coerceAtLeast(0L) ?: 0L
+                        val activeIdx = SrtParser.findActiveCueIndex(subtitleCues, pos, subtitleOffsetMs)
+                        if (activeIdx >= 0) {
+                            binding.tvSubtitleOverlay.text = subtitleCues[activeIdx].rawText
+                            binding.tvSubtitleOverlay.visibility = View.VISIBLE
+                        } else {
+                            binding.tvSubtitleOverlay.visibility = View.GONE
+                        }
+                    } else if (binding.tvSubtitleOverlay.text == SUB_STYLE_PREVIEW_TEXT) {
+                        binding.tvSubtitleOverlay.visibility = View.GONE
+                    }
+                    applySubtitleStyle(previewMode = false)
+                }
+            ).show()
+        }
+
         binding.btnDisplayFix.setOnClickListener {
             handler.removeCallbacks(hideOverlayRunnable)
             DisplayAdjustDialog(this, prefs) { newSettings ->
@@ -1026,6 +1093,7 @@ class PlayerActivity : AppCompatActivity() {
             SettingsDialog(this, prefs) {
                 ttsEngine.reloadVoice()
                 ttsEngine.prewarmFrom(subtitleCues, player?.currentPosition ?: 0L, subtitleOffsetMs)
+                applySubtitleStyle(previewMode = false)
                 updateAiButtonLabel()
                 showBadge("Đã lưu cài đặt giọng đọc")
             }.show()
@@ -1115,6 +1183,31 @@ class PlayerActivity : AppCompatActivity() {
         binding.tvSubtitleOverlay.translationX = (s.offsetX - s.padRightPx / 2f)
     }
 
+    private fun applySubtitleStyle(previewMode: Boolean = isPreviewingSubStyle) {
+        val density = resources.displayMetrics.density
+        binding.tvSubtitleOverlay.setTextSize(TypedValue.COMPLEX_UNIT_SP, prefs.subtitleTextSizeSp)
+        val lp = binding.tvSubtitleOverlay.layoutParams as? FrameLayout.LayoutParams
+        if (lp != null) {
+            lp.bottomMargin = (prefs.subtitleBottomMarginDp * density).roundToInt()
+            binding.tvSubtitleOverlay.layoutParams = lp
+        }
+
+        if (!prefs.showSubtitleText) {
+            binding.tvSubtitleOverlay.visibility = View.GONE
+            return
+        }
+
+        if (previewMode) {
+            if (binding.tvSubtitleOverlay.visibility != View.VISIBLE || binding.tvSubtitleOverlay.text.isNullOrBlank()) {
+                binding.tvSubtitleOverlay.text = SUB_STYLE_PREVIEW_TEXT
+            }
+            binding.tvSubtitleOverlay.visibility = View.VISIBLE
+        } else if (lastDisplayedCueIndex >= 0 && lastDisplayedCueIndex < subtitleCues.size) {
+            binding.tvSubtitleOverlay.text = subtitleCues[lastDisplayedCueIndex].rawText
+            binding.tvSubtitleOverlay.visibility = View.VISIBLE
+        }
+    }
+
     private fun updatePlaybackAndSubSync() {
         val exo = player ?: return
         val pos = exo.currentPosition.coerceAtLeast(0L)
@@ -1124,6 +1217,13 @@ class PlayerActivity : AppCompatActivity() {
             binding.seekBar.progress = ((pos * 1000L) / dur).toInt().coerceIn(0, 1000)
             binding.tvCurrentTime.text = formatTime(pos)
             binding.tvTotalTime.text = formatTime(dur)
+        }
+
+        // Periodically persist watch progress every 5s so "Xem tiếp" never loses position
+        val nowElapsed = SystemClock.elapsedRealtime()
+        if (pos > 3000L && nowElapsed - lastHistorySaveElapsedMs >= 5000L) {
+            lastHistorySaveElapsedMs = nowElapsed
+            saveCurrentHistoryProgress()
         }
 
         // If no external .srt is loaded, let ExoPlayer's onCues handle embedded subtitle overlay & TTS
@@ -1143,7 +1243,9 @@ class PlayerActivity : AppCompatActivity() {
             }
             lastDisplayedCueIndex = activeIdx
         } else if (lastDisplayedCueIndex != -1) {
-            binding.tvSubtitleOverlay.visibility = View.GONE
+            if (!isPreviewingSubStyle) {
+                binding.tvSubtitleOverlay.visibility = View.GONE
+            }
             lastDisplayedCueIndex = -1
         }
     }
@@ -1674,6 +1776,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     override fun finish() {
+        saveCurrentHistoryProgress()
         if (returnResultRequested) {
             val exo = player
             val pos = exo?.currentPosition?.coerceAtLeast(0L) ?: 0L
@@ -1699,10 +1802,19 @@ class PlayerActivity : AppCompatActivity() {
         ttsEngine.stopCurrent()
     }
 
+    override fun onStop() {
+        super.onStop()
+        saveCurrentHistoryProgress()
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         handler.removeCallbacksAndMessages(null)
         ttsEngine.release()
         releasePlayer()
+    }
+
+    companion object {
+        private const val SUB_STYLE_PREVIEW_TEXT = "Phụ đề mẫu — chỉnh cao thấp & cỡ chữ tại đây"
     }
 }

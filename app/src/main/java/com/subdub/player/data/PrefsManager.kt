@@ -62,6 +62,14 @@ class PrefsManager(context: Context) {
         get() = prefs.getBoolean("show_subtitle_text", true)
         set(value) = prefs.edit().putBoolean("show_subtitle_text", value).apply()
 
+    var subtitleTextSizeSp: Float
+        get() = prefs.getFloat("subtitle_text_size_sp", 21f).coerceIn(12f, 40f)
+        set(value) = prefs.edit().putFloat("subtitle_text_size_sp", value.coerceIn(12f, 40f)).apply()
+
+    var subtitleBottomMarginDp: Int
+        get() = prefs.getInt("subtitle_bottom_margin_dp", 36).coerceIn(4, 240)
+        set(value) = prefs.edit().putInt("subtitle_bottom_margin_dp", value.coerceIn(4, 240)).apply()
+
     // User-supplied free API keys (optional; never hardcoded)
     var subDlApiKey: String
         get() = prefs.getString("subdl_api_key", "") ?: ""
