@@ -70,6 +70,14 @@ class PrefsManager(context: Context) {
         get() = prefs.getInt("subtitle_bottom_margin_dp", 36).coerceIn(4, 240)
         set(value) = prefs.edit().putInt("subtitle_bottom_margin_dp", value.coerceIn(4, 240)).apply()
 
+    var dualSubtitleEnabled: Boolean
+        get() = prefs.getBoolean("dual_subtitle_enabled", true)
+        set(value) = prefs.edit().putBoolean("dual_subtitle_enabled", value).apply()
+
+    var swapDualSubtitleOrder: Boolean
+        get() = prefs.getBoolean("swap_dual_subtitle_order", false)
+        set(value) = prefs.edit().putBoolean("swap_dual_subtitle_order", value).apply()
+
     // User-supplied free API keys (optional; never hardcoded)
     var subDlApiKey: String
         get() = prefs.getString("subdl_api_key", "") ?: ""

@@ -25,30 +25,59 @@
             app:use_controller="false" />
     </FrameLayout>
 
-    <!-- Crisp cinema-style subtitle overlay: white text with thick black outline, no background box -->
-    <com.subdub.player.ui.OutlinedSubtitleTextView
-        android:id="@+id/tvSubtitleOverlay"
+    <!-- Cinema-style dual/bilingual subtitle stack: Primary (white) + Secondary (warm gold), transparent background -->
+    <LinearLayout
+        android:id="@+id/subtitleStackContainer"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|center_horizontal"
-        android:layout_marginStart="32dp"
-        android:layout_marginEnd="32dp"
+        android:layout_marginStart="28dp"
+        android:layout_marginEnd="28dp"
         android:layout_marginBottom="36dp"
-        android:background="@android:color/transparent"
-        android:gravity="center"
-        android:lineSpacingExtra="2dp"
-        android:paddingStart="8dp"
-        android:paddingTop="4dp"
-        android:paddingEnd="8dp"
-        android:paddingBottom="4dp"
-        android:shadowColor="#CC000000"
-        android:shadowDx="0"
-        android:shadowDy="2"
-        android:shadowRadius="3"
-        android:textColor="#FFFFFF"
-        android:textSize="21sp"
-        android:textStyle="bold"
-        android:visibility="gone" />
+        android:gravity="center_horizontal"
+        android:orientation="vertical">
+
+        <com.subdub.player.ui.OutlinedSubtitleTextView
+            android:id="@+id/tvSubtitleOverlay"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@android:color/transparent"
+            android:gravity="center"
+            android:lineSpacingExtra="2dp"
+            android:paddingStart="8dp"
+            android:paddingTop="2dp"
+            android:paddingEnd="8dp"
+            android:paddingBottom="2dp"
+            android:shadowColor="#CC000000"
+            android:shadowDx="0"
+            android:shadowDy="2"
+            android:shadowRadius="3"
+            android:textColor="#FFFFFF"
+            android:textSize="21sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <com.subdub.player.ui.OutlinedSubtitleTextView
+            android:id="@+id/tvSecondarySubtitleOverlay"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:background="@android:color/transparent"
+            android:gravity="center"
+            android:lineSpacingExtra="1dp"
+            android:paddingStart="8dp"
+            android:paddingTop="1dp"
+            android:paddingEnd="8dp"
+            android:paddingBottom="2dp"
+            android:shadowColor="#CC000000"
+            android:shadowDx="0"
+            android:shadowDy="2"
+            android:shadowRadius="3"
+            android:textColor="#FDE047"
+            android:textSize="17sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+    </LinearLayout>
 
     <!-- Brief status toast / badge (top-right) -->
     <TextView

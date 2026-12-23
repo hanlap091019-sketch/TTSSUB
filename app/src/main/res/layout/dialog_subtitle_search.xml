@@ -106,6 +106,40 @@
             android:textSize="11sp" />
     </LinearLayout>
 
+    <!-- Target slot selector: Primary (Sub 1) vs Bilingual Secondary (Sub 2) -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/btnTargetPrimary"
+            android:layout_width="0dp"
+            android:layout_height="34dp"
+            android:layout_weight="1"
+            android:background="@drawable/btn_tab_active"
+            android:focusable="true"
+            android:text="✓ Nạp Sub 1 (Chính • AI đọc)"
+            android:textAllCaps="false"
+            android:textColor="@color/text_primary"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btnTargetSecondary"
+            android:layout_width="0dp"
+            android:layout_height="34dp"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/btn_focus_bg"
+            android:focusable="true"
+            android:text="Nạp Sub 2 (Song ngữ)"
+            android:textAllCaps="false"
+            android:textColor="@color/accent_warm"
+            android:textSize="11sp" />
+    </LinearLayout>
+
     <!-- Per-source tabs -->
     <HorizontalScrollView
         android:layout_width="match_parent"

@@ -100,8 +100,12 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private var subtitleCues: List<SubtitleCue> = emptyList()
+    private var secondarySubtitleCues: List<SubtitleCue> = emptyList()
+    private var secondarySubtitleLabel: String = ""
     private var subtitleOffsetMs: Long = 0L
     private var lastDisplayedCueIndex = -1
+    private var lastDisplayedSecondaryCueIndex = -1
+    private var lastEmbeddedCueText: String = ""
     private var lastVideoAspectRatio: Float = 16f / 9f
     private var subtitleSourceMode: SubtitleSourceMode = SubtitleSourceMode.NONE
     private var subtitleSourceName: String = ""
@@ -117,7 +121,22 @@ class PlayerActivity : AppCompatActivity() {
             loadSubtitleFromUri(
                 uri = uri,
                 sourceMode = SubtitleSourceMode.EXTERNAL_FILE,
-                displayLabel = fileName
+                displayLabel = fileName,
+                isSecondary = false
+            )
+        }
+    }
+
+    private val pickSecondarySrtLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val fileName = resolveDisplayName(uri) ?: "Sub 2 .srt"
+            loadSubtitleFromUri(
+                uri = uri,
+                sourceMode = SubtitleSourceMode.EXTERNAL_FILE,
+                displayLabel = fileName,
+                isSecondary = true
             )
         }
     }
@@ -162,12 +181,18 @@ class PlayerActivity : AppCompatActivity() {
         setIntent(intent)
         ttsEngine.reset()
         subtitleCues = emptyList()
+        secondarySubtitleCues = emptyList()
+        secondarySubtitleLabel = ""
         subtitleOffsetMs = 0L
         lastDisplayedCueIndex = -1
+        lastDisplayedSecondaryCueIndex = -1
+        lastEmbeddedCueText = ""
         subtitleSourceMode = SubtitleSourceMode.NONE
         subtitleSourceName = ""
         hasEmbeddedTextTrack = false
         embeddedTrackLabel = ""
+        binding.tvSubtitleOverlay.visibility = View.GONE
+        binding.tvSecondarySubtitleOverlay.visibility = View.GONE
         updateOffsetLabel()
         updateSubtitleStatusUi()
         handlePlayerIntent(intent)
@@ -248,9 +273,15 @@ class PlayerActivity : AppCompatActivity() {
         autoFailedMirrorsCount = 0
         subtitleSourceMode = SubtitleSourceMode.NONE
         subtitleSourceName = ""
+        secondarySubtitleCues = emptyList()
+        secondarySubtitleLabel = ""
+        lastDisplayedSecondaryCueIndex = -1
+        lastEmbeddedCueText = ""
         hasEmbeddedTextTrack = false
         embeddedTrackLabel = ""
         lastHistorySaveElapsedMs = 0L
+        binding.tvSubtitleOverlay.visibility = View.GONE
+        binding.tvSecondarySubtitleOverlay.visibility = View.GONE
         updateSubtitleStatusUi()
 
         returnResultRequested = intent.getBooleanExtra("return_result", false)
@@ -617,26 +648,49 @@ class PlayerActivity : AppCompatActivity() {
                             if (subtitleCues.isEmpty()) {
                                 subtitleSourceMode = SubtitleSourceMode.EMBEDDED_VIDEO
                                 subtitleSourceName = detectedLabel
-                                updateSubtitleStatusUi()
                             }
+                            updateSubtitleStatusUi()
                         } else {
                             hasEmbeddedTextTrack = false
                             embeddedTrackLabel = ""
+                            lastEmbeddedCueText = ""
                             if (subtitleCues.isEmpty() && subtitleSourceMode == SubtitleSourceMode.EMBEDDED_VIDEO) {
                                 subtitleSourceMode = SubtitleSourceMode.NONE
                                 subtitleSourceName = ""
-                                updateSubtitleStatusUi()
                             }
+                            updateSubtitleStatusUi()
                         }
                     }
 
                     override fun onCues(cueGroup: CueGroup) {
-                        // Only read embedded track cues if user hasn't loaded an external .srt
-                        if (subtitleCues.isNotEmpty()) return
                         val text = cueGroup.cues
                             .mapNotNull { it.text?.toString()?.trim() }
                             .filter { it.isNotEmpty() }
                             .joinToString("\n")
+                        lastEmbeddedCueText = text
+
+                        // Case 1: External Sub 1 is loaded -> automatically show embedded track as Sub 2 (Song ngữ) if no manual Sub 2 file!
+                        if (subtitleCues.isNotEmpty()) {
+                            if (secondarySubtitleCues.isEmpty()) {
+                                if (text.isNotBlank()) {
+                                    if (!hasEmbeddedTextTrack) {
+                                        hasEmbeddedTextTrack = true
+                                        updateSubtitleStatusUi()
+                                    }
+                                    if (prefs.showSubtitleText && prefs.dualSubtitleEnabled) {
+                                        binding.tvSecondarySubtitleOverlay.text = text
+                                        binding.tvSecondarySubtitleOverlay.visibility = View.VISIBLE
+                                    } else {
+                                        binding.tvSecondarySubtitleOverlay.visibility = View.GONE
+                                    }
+                                } else if (!isPreviewingSubStyle) {
+                                    binding.tvSecondarySubtitleOverlay.visibility = View.GONE
+                                }
+                            }
+                            return
+                        }
+
+                        // Case 2: No external Sub 1 -> embedded track is the primary subtitle (display + AI reads it)
                         if (text.isNotBlank()) {
                             if (!hasEmbeddedTextTrack || subtitleSourceMode == SubtitleSourceMode.NONE) {
                                 hasEmbeddedTextTrack = true
@@ -1015,12 +1069,17 @@ class PlayerActivity : AppCompatActivity() {
                 repository = subRepo,
                 initialParsed = parsedQuery,
                 searchState = subtitleSearchState,
-                onSubtitleLoaded = { rawText, label ->
-                    applyParsedSubtitles(
-                        rawText = rawText,
-                        label = label,
-                        sourceMode = SubtitleSourceMode.EXTERNAL_SEARCH
-                    )
+                defaultLoadAsSecondary = false,
+                onSubtitleLoaded = { rawText, label, isSecondary ->
+                    if (isSecondary) {
+                        applySecondarySubtitles(rawText = rawText, label = label)
+                    } else {
+                        applyParsedSubtitles(
+                            rawText = rawText,
+                            label = label,
+                            sourceMode = SubtitleSourceMode.EXTERNAL_SEARCH
+                        )
+                    }
                 },
                 onRequestTranslate = { translateCurrentSubtitleWithGemini() }
             ).show()
@@ -1028,7 +1087,7 @@ class PlayerActivity : AppCompatActivity() {
 
         binding.btnPickSrt.setOnClickListener {
             handler.removeCallbacks(hideOverlayRunnable)
-            if (subtitleCues.isEmpty()) {
+            if (subtitleCues.isEmpty() && secondarySubtitleCues.isEmpty()) {
                 pickSrtLauncher.launch(arrayOf("*/*"))
             } else {
                 showSrtActionMenu()
@@ -1038,6 +1097,7 @@ class PlayerActivity : AppCompatActivity() {
         binding.btnSubMinus.setOnClickListener {
             subtitleOffsetMs -= 500L
             lastDisplayedCueIndex = -1
+            lastDisplayedSecondaryCueIndex = -1
             ttsEngine.reset()
             updateOffsetLabel()
             resetHideTimer()
@@ -1046,6 +1106,7 @@ class PlayerActivity : AppCompatActivity() {
         binding.btnSubPlus.setOnClickListener {
             subtitleOffsetMs += 500L
             lastDisplayedCueIndex = -1
+            lastDisplayedSecondaryCueIndex = -1
             ttsEngine.reset()
             updateOffsetLabel()
             resetHideTimer()
@@ -1059,24 +1120,23 @@ class PlayerActivity : AppCompatActivity() {
             SubtitleStyleDialog(
                 context = this,
                 prefs = prefs,
-                onStyleChanged = { applySubtitleStyle(previewMode = true) },
+                onStyleChanged = {
+                    applySubtitleStyle(previewMode = true)
+                    updateSubtitleStatusUi()
+                },
                 onClosed = {
                     isPreviewingSubStyle = false
-                    if (!prefs.showSubtitleText) {
-                        binding.tvSubtitleOverlay.visibility = View.GONE
-                    } else if (subtitleCues.isNotEmpty()) {
-                        val pos = player?.currentPosition?.coerceAtLeast(0L) ?: 0L
-                        val activeIdx = SrtParser.findActiveCueIndex(subtitleCues, pos, subtitleOffsetMs)
-                        if (activeIdx >= 0) {
-                            binding.tvSubtitleOverlay.text = subtitleCues[activeIdx].rawText
-                            binding.tvSubtitleOverlay.visibility = View.VISIBLE
-                        } else {
-                            binding.tvSubtitleOverlay.visibility = View.GONE
-                        }
-                    } else if (binding.tvSubtitleOverlay.text == SUB_STYLE_PREVIEW_TEXT) {
+                    if (binding.tvSubtitleOverlay.text == SUB_STYLE_PREVIEW_TEXT) {
                         binding.tvSubtitleOverlay.visibility = View.GONE
                     }
+                    if (binding.tvSecondarySubtitleOverlay.text == SUB_STYLE_SECONDARY_PREVIEW_TEXT) {
+                        binding.tvSecondarySubtitleOverlay.visibility = View.GONE
+                    }
+                    lastDisplayedCueIndex = -1
+                    lastDisplayedSecondaryCueIndex = -1
                     applySubtitleStyle(previewMode = false)
+                    updateSubtitleStatusUi()
+                    updatePlaybackAndSubSync()
                 }
             ).show()
         }
@@ -1179,21 +1239,34 @@ class PlayerActivity : AppCompatActivity() {
         binding.playerView.translationX = s.offsetX.toFloat()
         binding.playerView.translationY = s.offsetY.toFloat()
 
-        // Keep subtitles inside the corrected visual area
-        binding.tvSubtitleOverlay.translationX = (s.offsetX - s.padRightPx / 2f)
+        // Keep dual subtitle stack inside the corrected visual area
+        binding.subtitleStackContainer.translationX = (s.offsetX - s.padRightPx / 2f)
     }
 
     private fun applySubtitleStyle(previewMode: Boolean = isPreviewingSubStyle) {
         val density = resources.displayMetrics.density
-        binding.tvSubtitleOverlay.setTextSize(TypedValue.COMPLEX_UNIT_SP, prefs.subtitleTextSizeSp)
-        val lp = binding.tvSubtitleOverlay.layoutParams as? FrameLayout.LayoutParams
+        val primarySp = prefs.subtitleTextSizeSp
+        val secondarySp = (primarySp * 0.82f).coerceAtLeast(11f)
+        binding.tvSubtitleOverlay.setTextSize(TypedValue.COMPLEX_UNIT_SP, primarySp)
+        binding.tvSecondarySubtitleOverlay.setTextSize(TypedValue.COMPLEX_UNIT_SP, secondarySp)
+
+        val stack = binding.subtitleStackContainer
+        val lp = stack.layoutParams as? FrameLayout.LayoutParams
         if (lp != null) {
             lp.bottomMargin = (prefs.subtitleBottomMarginDp * density).roundToInt()
-            binding.tvSubtitleOverlay.layoutParams = lp
+            stack.layoutParams = lp
+        }
+
+        // Apply primary/secondary vertical ordering (Sub 1 on top vs Sub 2 on top)
+        val desiredTop = if (prefs.swapDualSubtitleOrder) binding.tvSecondarySubtitleOverlay else binding.tvSubtitleOverlay
+        if (stack.childCount == 2 && stack.getChildAt(0) !== desiredTop) {
+            stack.removeView(desiredTop)
+            stack.addView(desiredTop, 0)
         }
 
         if (!prefs.showSubtitleText) {
             binding.tvSubtitleOverlay.visibility = View.GONE
+            binding.tvSecondarySubtitleOverlay.visibility = View.GONE
             return
         }
 
@@ -1202,9 +1275,30 @@ class PlayerActivity : AppCompatActivity() {
                 binding.tvSubtitleOverlay.text = SUB_STYLE_PREVIEW_TEXT
             }
             binding.tvSubtitleOverlay.visibility = View.VISIBLE
-        } else if (lastDisplayedCueIndex >= 0 && lastDisplayedCueIndex < subtitleCues.size) {
+
+            if (prefs.dualSubtitleEnabled) {
+                if (binding.tvSecondarySubtitleOverlay.visibility != View.VISIBLE || binding.tvSecondarySubtitleOverlay.text.isNullOrBlank()) {
+                    binding.tvSecondarySubtitleOverlay.text = SUB_STYLE_SECONDARY_PREVIEW_TEXT
+                }
+                binding.tvSecondarySubtitleOverlay.visibility = View.VISIBLE
+            } else {
+                binding.tvSecondarySubtitleOverlay.visibility = View.GONE
+            }
+            return
+        }
+
+        if (lastDisplayedCueIndex >= 0 && lastDisplayedCueIndex < subtitleCues.size) {
             binding.tvSubtitleOverlay.text = subtitleCues[lastDisplayedCueIndex].rawText
             binding.tvSubtitleOverlay.visibility = View.VISIBLE
+        }
+        if (!prefs.dualSubtitleEnabled) {
+            binding.tvSecondarySubtitleOverlay.visibility = View.GONE
+        } else if (lastDisplayedSecondaryCueIndex >= 0 && lastDisplayedSecondaryCueIndex < secondarySubtitleCues.size) {
+            binding.tvSecondarySubtitleOverlay.text = secondarySubtitleCues[lastDisplayedSecondaryCueIndex].rawText
+            binding.tvSecondarySubtitleOverlay.visibility = View.VISIBLE
+        } else if (subtitleCues.isNotEmpty() && secondarySubtitleCues.isEmpty() && lastEmbeddedCueText.isNotBlank()) {
+            binding.tvSecondarySubtitleOverlay.text = lastEmbeddedCueText
+            binding.tvSecondarySubtitleOverlay.visibility = View.VISIBLE
         }
     }
 
@@ -1226,27 +1320,49 @@ class PlayerActivity : AppCompatActivity() {
             saveCurrentHistoryProgress()
         }
 
-        // If no external .srt is loaded, let ExoPlayer's onCues handle embedded subtitle overlay & TTS
-        if (subtitleCues.isEmpty()) return
+        // 1) Sync Primary Subtitle (Sub 1 — displayed in white + spoken by AI TTS)
+        if (subtitleCues.isNotEmpty()) {
+            val activeIdx = SrtParser.findActiveCueIndex(subtitleCues, pos, subtitleOffsetMs)
+            if (activeIdx >= 0) {
+                val cue = subtitleCues[activeIdx]
+                if (prefs.showSubtitleText) {
+                    binding.tvSubtitleOverlay.text = cue.rawText
+                    binding.tvSubtitleOverlay.visibility = View.VISIBLE
+                } else {
+                    binding.tvSubtitleOverlay.visibility = View.GONE
+                }
+                if (exo.isPlaying) {
+                    ttsEngine.onCueActive(subtitleCues, activeIdx)
+                }
+                lastDisplayedCueIndex = activeIdx
+            } else if (lastDisplayedCueIndex != -1) {
+                if (!isPreviewingSubStyle) {
+                    binding.tvSubtitleOverlay.visibility = View.GONE
+                }
+                lastDisplayedCueIndex = -1
+            }
+        }
 
-        val activeIdx = SrtParser.findActiveCueIndex(subtitleCues, pos, subtitleOffsetMs)
-        if (activeIdx >= 0) {
-            val cue = subtitleCues[activeIdx]
-            if (prefs.showSubtitleText) {
-                binding.tvSubtitleOverlay.text = cue.rawText
-                binding.tvSubtitleOverlay.visibility = View.VISIBLE
+        // 2) Sync Secondary Bilingual Subtitle (Sub 2 — displayed in cinema gold, no TTS overlap)
+        if (secondarySubtitleCues.isNotEmpty()) {
+            if (!prefs.showSubtitleText || !prefs.dualSubtitleEnabled) {
+                if (!isPreviewingSubStyle) {
+                    binding.tvSecondarySubtitleOverlay.visibility = View.GONE
+                }
+                lastDisplayedSecondaryCueIndex = -1
             } else {
-                binding.tvSubtitleOverlay.visibility = View.GONE
+                val secIdx = SrtParser.findActiveCueIndex(secondarySubtitleCues, pos, subtitleOffsetMs)
+                if (secIdx >= 0) {
+                    binding.tvSecondarySubtitleOverlay.text = secondarySubtitleCues[secIdx].rawText
+                    binding.tvSecondarySubtitleOverlay.visibility = View.VISIBLE
+                    lastDisplayedSecondaryCueIndex = secIdx
+                } else if (lastDisplayedSecondaryCueIndex != -1) {
+                    if (!isPreviewingSubStyle) {
+                        binding.tvSecondarySubtitleOverlay.visibility = View.GONE
+                    }
+                    lastDisplayedSecondaryCueIndex = -1
+                }
             }
-            if (exo.isPlaying) {
-                ttsEngine.onCueActive(subtitleCues, activeIdx)
-            }
-            lastDisplayedCueIndex = activeIdx
-        } else if (lastDisplayedCueIndex != -1) {
-            if (!isPreviewingSubStyle) {
-                binding.tvSubtitleOverlay.visibility = View.GONE
-            }
-            lastDisplayedCueIndex = -1
         }
     }
 
@@ -1336,12 +1452,13 @@ class PlayerActivity : AppCompatActivity() {
     private fun loadSubtitleFromUri(
         uri: Uri,
         sourceMode: SubtitleSourceMode = SubtitleSourceMode.EXTERNAL_FILE,
-        displayLabel: String? = null
+        displayLabel: String? = null,
+        isSecondary: Boolean = false
     ) {
-        val loadingMsg = if (sourceMode == SubtitleSourceMode.ATTACHED_APP) {
-            "Đang nạp phụ đề đính kèm từ app..."
-        } else {
-            "Đang nạp file phụ đề..."
+        val loadingMsg = when {
+            isSecondary -> "Đang nạp phụ đề 2 (Song ngữ)..."
+            sourceMode == SubtitleSourceMode.ATTACHED_APP -> "Đang nạp phụ đề đính kèm từ app..."
+            else -> "Đang nạp file phụ đề..."
         }
         showBadge(loadingMsg)
         lifecycleScope.launch {
@@ -1354,16 +1471,36 @@ class PlayerActivity : AppCompatActivity() {
             if (!text.isNullOrBlank()) {
                 val finalLabel = displayLabel?.takeIf { it.isNotBlank() }
                     ?: resolveDisplayName(uri)
-                    ?: if (sourceMode == SubtitleSourceMode.ATTACHED_APP) "Sub đính kèm" else "File .srt"
-                applyParsedSubtitles(
-                    rawText = text,
-                    label = finalLabel,
-                    sourceMode = sourceMode
-                )
+                    ?: if (isSecondary) "Sub 2 .srt" else if (sourceMode == SubtitleSourceMode.ATTACHED_APP) "Sub đính kèm" else "File .srt"
+                if (isSecondary) {
+                    applySecondarySubtitles(rawText = text, label = finalLabel)
+                } else {
+                    applyParsedSubtitles(
+                        rawText = text,
+                        label = finalLabel,
+                        sourceMode = sourceMode
+                    )
+                }
             } else {
                 showBadge("Không đọc được file phụ đề!")
             }
         }
+    }
+
+    private fun applySecondarySubtitles(rawText: String, label: String) {
+        val parsed = SrtParser.parse(rawText)
+        if (parsed.isEmpty()) {
+            showBadge("File phụ đề 2 rỗng hoặc sai định dạng!")
+            return
+        }
+        secondarySubtitleCues = parsed
+        secondarySubtitleLabel = label
+        lastDisplayedSecondaryCueIndex = -1
+        prefs.dualSubtitleEnabled = true
+        updateSubtitleStatusUi()
+        applySubtitleStyle(previewMode = false)
+        showBadge("Đã bật Song ngữ • Sub 2: $label (${parsed.size} câu)")
+        updatePlaybackAndSubSync()
     }
 
     private fun applyParsedSubtitles(
@@ -1413,45 +1550,85 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun showSrtActionMenu() {
-        val currentSummary = when (subtitleSourceMode) {
-            SubtitleSourceMode.ATTACHED_APP -> "Sub đính kèm từ app: ${subtitleSourceName.ifBlank { "Đính kèm" }}"
-            SubtitleSourceMode.EXTERNAL_FILE -> "Sub load ngoài (.srt): ${subtitleSourceName.ifBlank { "File .srt" }}"
-            SubtitleSourceMode.EXTERNAL_SEARCH -> "Sub load ngoài (Tìm Sub): ${subtitleSourceName.ifBlank { "Online" }}"
-            SubtitleSourceMode.EXTERNAL_CACHED -> "Sub load ngoài (Lịch sử): ${subtitleSourceName.ifBlank { "Đã lưu" }}"
-            SubtitleSourceMode.EMBEDDED_VIDEO -> "Sub đính kèm trong video"
-            SubtitleSourceMode.NONE -> "Chưa có phụ đề"
+        val primarySummary = when (subtitleSourceMode) {
+            SubtitleSourceMode.ATTACHED_APP -> "Sub 1 (Đính kèm app): ${subtitleSourceName.ifBlank { "Đính kèm" }}"
+            SubtitleSourceMode.EXTERNAL_FILE -> "Sub 1 (.srt): ${subtitleSourceName.ifBlank { "File .srt" }}"
+            SubtitleSourceMode.EXTERNAL_SEARCH -> "Sub 1 (Tìm Sub): ${subtitleSourceName.ifBlank { "Online" }}"
+            SubtitleSourceMode.EXTERNAL_CACHED -> "Sub 1 (Lịch sử): ${subtitleSourceName.ifBlank { "Đã lưu" }}"
+            SubtitleSourceMode.EMBEDDED_VIDEO -> "Sub 1 (Trong video)"
+            SubtitleSourceMode.NONE -> "Sub 1: Chưa có"
         }
-        val clearOption = if (hasEmbeddedTextTrack) {
-            "Gỡ sub ngoài (dùng lại sub đính kèm)"
-        } else {
-            "Gỡ phụ đề đang dùng"
+        val secondarySummary = when {
+            secondarySubtitleCues.isNotEmpty() -> "\nSub 2 (Song ngữ): $secondarySubtitleLabel"
+            subtitleCues.isNotEmpty() && hasEmbeddedTextTrack && prefs.dualSubtitleEnabled ->
+                "\nSub 2 (Tự động từ video): ${embeddedTrackLabel.ifBlank { "Đính kèm" }}"
+            else -> ""
         }
-        val options = arrayOf(
-            "Chọn file .srt khác từ máy...",
-            clearOption
-        )
-        AlertDialog.Builder(this)
-            .setTitle(currentSummary)
-            .setItems(options) { _, which ->
-                when (which) {
-                    0 -> pickSrtLauncher.launch(arrayOf("*/*"))
-                    1 -> {
-                        subtitleCues = emptyList()
-                        lastDisplayedCueIndex = -1
-                        ttsEngine.reset()
-                        binding.tvSubtitleOverlay.visibility = View.GONE
-                        if (hasEmbeddedTextTrack) {
-                            subtitleSourceMode = SubtitleSourceMode.EMBEDDED_VIDEO
-                            subtitleSourceName = embeddedTrackLabel
-                            showBadge("Đã chuyển về sub đính kèm trong video")
-                        } else {
-                            subtitleSourceMode = SubtitleSourceMode.NONE
-                            subtitleSourceName = ""
-                            showBadge("Đã gỡ phụ đề ngoài")
-                        }
-                        updateSubtitleStatusUi()
+
+        val actions = mutableListOf<Pair<String, () -> Unit>>()
+        actions.add("Chọn file .srt cho Sub 1 (Chính • AI đọc)..." to {
+            pickSrtLauncher.launch(arrayOf("*/*"))
+        })
+        actions.add("Chọn file .srt cho Sub 2 (Song ngữ)..." to {
+            pickSecondarySrtLauncher.launch(arrayOf("*/*"))
+        })
+        actions.add("Tìm Sub 2 (Song ngữ) online..." to {
+            SubtitleSearchDialog(
+                context = this,
+                scope = lifecycleScope,
+                prefs = prefs,
+                repository = subRepo,
+                initialParsed = parsedQuery,
+                searchState = subtitleSearchState,
+                defaultLoadAsSecondary = true,
+                onSubtitleLoaded = { rawText, label, isSecondary ->
+                    if (isSecondary) {
+                        applySecondarySubtitles(rawText, label)
+                    } else {
+                        applyParsedSubtitles(rawText, label, SubtitleSourceMode.EXTERNAL_SEARCH)
                     }
+                },
+                onRequestTranslate = { translateCurrentSubtitleWithGemini() }
+            ).show()
+        })
+        if (secondarySubtitleCues.isNotEmpty()) {
+            actions.add("Gỡ Sub 2 (tắt sub song ngữ ngoài)" to {
+                secondarySubtitleCues = emptyList()
+                secondarySubtitleLabel = ""
+                lastDisplayedSecondaryCueIndex = -1
+                binding.tvSecondarySubtitleOverlay.visibility = View.GONE
+                updateSubtitleStatusUi()
+                showBadge("Đã gỡ Sub 2")
+            })
+        }
+        if (subtitleCues.isNotEmpty()) {
+            val clearLabel = if (hasEmbeddedTextTrack) {
+                "Gỡ Sub 1 ngoài (về sub đính kèm)"
+            } else {
+                "Gỡ Sub 1 đang dùng"
+            }
+            actions.add(clearLabel to {
+                subtitleCues = emptyList()
+                lastDisplayedCueIndex = -1
+                ttsEngine.reset()
+                binding.tvSubtitleOverlay.visibility = View.GONE
+                if (hasEmbeddedTextTrack) {
+                    subtitleSourceMode = SubtitleSourceMode.EMBEDDED_VIDEO
+                    subtitleSourceName = embeddedTrackLabel
+                    showBadge("Đã chuyển về sub đính kèm trong video")
+                } else {
+                    subtitleSourceMode = SubtitleSourceMode.NONE
+                    subtitleSourceName = ""
+                    showBadge("Đã gỡ Sub 1")
                 }
+                updateSubtitleStatusUi()
+            })
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle("$primarySummary$secondarySummary")
+            .setItems(actions.map { it.first }.toTypedArray()) { _, which ->
+                actions.getOrNull(which)?.second?.invoke()
             }
             .setNegativeButton("Đóng", null)
             .show()
@@ -1481,10 +1658,18 @@ class PlayerActivity : AppCompatActivity() {
             showBadge("Vào [Cài đặt] dán Gemini API key để dịch EN → VI")
             return
         }
-        showBadge("Đang dịch phụ đề sang VI bằng Gemini...")
+        // Automatically preserve the original (e.g. EN) subtitle as Sub 2 for instant synced Bilingual (Song ngữ)!
+        val originalSnapshot = subtitleCues.toList()
+        if (secondarySubtitleCues.isEmpty()) {
+            secondarySubtitleCues = originalSnapshot
+            secondarySubtitleLabel = "Gốc (${subtitleSourceName.ifBlank { "EN" }})"
+            prefs.dualSubtitleEnabled = true
+            updateSubtitleStatusUi()
+        }
+        showBadge("Đang dịch sang VI bằng Gemini (giữ bản gốc làm Song ngữ)...")
         lifecycleScope.launch {
-            val mutable = subtitleCues.toMutableList()
-            val ok = geminiTranslator.translateBatch(subtitleCues) { batch ->
+            val mutable = originalSnapshot.toMutableList()
+            val ok = geminiTranslator.translateBatch(originalSnapshot) { batch ->
                 batch.forEach { updated ->
                     val pos = mutable.indexOfFirst { it.index == updated.index }
                     if (pos >= 0) mutable[pos] = updated
@@ -1492,7 +1677,7 @@ class PlayerActivity : AppCompatActivity() {
                 subtitleCues = mutable.toList()
                 ttsEngine.reset()
             }
-            showBadge(if (ok) "Đã dịch xong phụ đề sang tiếng Việt!" else "Dịch thất bại (kiểm tra API key)")
+            showBadge(if (ok) "Đã dịch xong VI + giữ bản gốc Song ngữ!" else "Dịch thất bại (kiểm tra API key)")
         }
     }
 
@@ -1618,6 +1803,25 @@ class PlayerActivity : AppCompatActivity() {
         val colorNone = ContextCompat.getColor(this, R.color.text_secondary)
         val colorEmbedded = ContextCompat.getColor(this, R.color.success)
         val colorExternal = ContextCompat.getColor(this, R.color.accent)
+        val colorDual = ContextCompat.getColor(this, R.color.accent_warm)
+
+        val hasManualSub2 = secondarySubtitleCues.isNotEmpty()
+        val hasAutoEmbeddedSub2 = subtitleCues.isNotEmpty() && hasEmbeddedTextTrack && secondarySubtitleCues.isEmpty()
+        val isDualActive = prefs.dualSubtitleEnabled && (hasManualSub2 || hasAutoEmbeddedSub2)
+
+        if (isDualActive) {
+            binding.btnPickSrt.text = "SRT: Song ngữ"
+            binding.btnPickSrt.setTextColor(colorDual)
+            val p1 = subtitleSourceName.ifBlank { "Sub 1" }
+            val p2 = if (hasManualSub2) {
+                secondarySubtitleLabel.ifBlank { "Sub 2" }
+            } else {
+                embeddedTrackLabel.ifBlank { "Đính kèm" }
+            }
+            binding.tvSubStatusInfo.text = "Song ngữ: $p1 + $p2"
+            binding.tvSubStatusInfo.setTextColor(colorDual)
+            return
+        }
 
         when (subtitleSourceMode) {
             SubtitleSourceMode.NONE -> {
@@ -1815,6 +2019,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     companion object {
-        private const val SUB_STYLE_PREVIEW_TEXT = "Phụ đề mẫu — chỉnh cao thấp & cỡ chữ tại đây"
+        private const val SUB_STYLE_PREVIEW_TEXT = "Phụ đề chính (Tiếng Việt) — chỉnh cao thấp & cỡ chữ"
+        private const val SUB_STYLE_SECONDARY_PREVIEW_TEXT = "Secondary subtitle (English) — Chế độ Song ngữ"
     }
 }

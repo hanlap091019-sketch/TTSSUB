@@ -50,6 +50,18 @@ class SubtitleStyleDialog(
             onStyleChanged()
         }
 
+        binding.btnToggleDualSub.setOnClickListener {
+            prefs.dualSubtitleEnabled = !prefs.dualSubtitleEnabled
+            refreshLabels()
+            onStyleChanged()
+        }
+
+        binding.btnSwapDualOrder.setOnClickListener {
+            prefs.swapDualSubtitleOrder = !prefs.swapDualSubtitleOrder
+            refreshLabels()
+            onStyleChanged()
+        }
+
         binding.btnSubSizeMinus.setOnClickListener {
             prefs.subtitleTextSizeSp = (prefs.subtitleTextSizeSp - 2f).coerceIn(12f, 40f)
             refreshLabels()
@@ -76,6 +88,8 @@ class SubtitleStyleDialog(
 
         binding.btnSubStyleReset.setOnClickListener {
             prefs.showSubtitleText = true
+            prefs.dualSubtitleEnabled = true
+            prefs.swapDualSubtitleOrder = false
             prefs.subtitleTextSizeSp = 21f
             prefs.subtitleBottomMarginDp = 36
             refreshLabels()
@@ -101,6 +115,23 @@ class SubtitleStyleDialog(
         binding.btnToggleSubVisibility.setTextColor(
             ContextCompat.getColor(context, if (visible) R.color.success else R.color.danger)
         )
+
+        val dualOn = prefs.dualSubtitleEnabled
+        binding.btnToggleDualSub.text = if (dualOn) {
+            "Song ngữ (2 phụ đề): ĐANG BẬT"
+        } else {
+            "Song ngữ (2 phụ đề): ĐANG TẮT"
+        }
+        binding.btnToggleDualSub.setTextColor(
+            ContextCompat.getColor(context, if (dualOn) R.color.accent else R.color.text_secondary)
+        )
+
+        binding.btnSwapDualOrder.text = if (prefs.swapDualSubtitleOrder) {
+            "Thứ tự: Sub 2 (Vàng) trên / Sub 1 (Trắng) dưới"
+        } else {
+            "Thứ tự: Sub 1 (Trắng) trên / Sub 2 (Vàng) dưới"
+        }
+
         binding.tvSubSizeLabel.text = "Kích cỡ chữ: ${prefs.subtitleTextSizeSp.roundToInt()} sp"
         binding.tvSubPosLabel.text = "Độ cao (từ đáy): ${prefs.subtitleBottomMarginDp} dp"
     }

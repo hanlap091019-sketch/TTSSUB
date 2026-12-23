@@ -87,19 +87,28 @@ jobs:
           VER_CODE=$(grep -oP 'versionCode\s*=\s*\K\d+' app/build.gradle.kts)
           OUT_NAME="SubDubPlayer-v${VER_NAME}-b${VER_CODE}.apk"
           cp app/build/outputs/apk/release/app-release.apk "$OUT_NAME"
+          cp app/build/outputs/apk/release/app-release.apk "SubDubPlayer-latest.apk"
           echo "apk_file=$OUT_NAME" >> "$GITHUB_OUTPUT"
+          echo "version_name=${VER_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VER_CODE}" >> "$GITHUB_OUTPUT"
           echo "version_tag=v${VER_NAME}" >> "$GITHUB_OUTPUT"
 
-      - name: Upload APK Artifact
+      - name: Upload APK Artifact (backup)
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.apk_meta.outputs.apk_file }}
           path: ${{ steps.apk_meta.outputs.apk_file }}
           retention-days: 30
 
-      - name: Publish GitHub Release (on tag push v*)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publish Direct Uncompressed APK to GitHub Release
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v'))
         uses: softprops/action-gh-release@v2
         with:
-          files: ${{ steps.apk_meta.outputs.apk_file }}
+          tag_name: ${{ steps.apk_meta.outputs.version_tag }}
+          name: SubDub Player ${{ steps.apk_meta.outputs.version_tag }} (b${{ steps.apk_meta.outputs.version_code }})
+          make_latest: true
           generate_release_notes: true
+          files: |
+            ${{ steps.apk_meta.outputs.apk_file }}
+            SubDubPlayer-latest.apk
+

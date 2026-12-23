@@ -57,12 +57,14 @@ class SubtitleSearchDialog(
     private val repository: SubtitleRepository,
     private val initialParsed: ParsedMediaQuery,
     private val searchState: SubtitleSearchState,
-    private val onSubtitleLoaded: (rawText: String, label: String) -> Unit,
+    private val defaultLoadAsSecondary: Boolean = false,
+    private val onSubtitleLoaded: (rawText: String, label: String, isSecondary: Boolean) -> Unit,
     private val onRequestTranslate: () -> Unit
 ) : Dialog(context) {
 
     private lateinit var binding: DialogSubtitleSearchBinding
     private var isDownloading = false
+    private var loadAsSecondary = defaultLoadAsSecondary
 
     private val adapter = ResultsAdapter { result ->
         if (!isDownloading) {
@@ -85,6 +87,16 @@ class SubtitleSearchDialog(
 
         binding.rvResults.layoutManager = LinearLayoutManager(context)
         binding.rvResults.adapter = adapter
+
+        binding.btnTargetPrimary.setOnClickListener {
+            loadAsSecondary = false
+            updateTargetButtonsStyle()
+        }
+        binding.btnTargetSecondary.setOnClickListener {
+            loadAsSecondary = true
+            updateTargetButtonsStyle()
+        }
+        updateTargetButtonsStyle()
 
         binding.btnTabAll.setOnClickListener { selectTab(SubSourceTab.ALL) }
         binding.btnTabFree.setOnClickListener { selectTab(SubSourceTab.FREE) }
@@ -130,6 +142,34 @@ class SubtitleSearchDialog(
                 binding.etSeason.text.toString().toIntOrNull(),
                 binding.etEpisode.text.toString().toIntOrNull()
             )
+        }
+    }
+
+    private fun updateTargetButtonsStyle() {
+        val white = ContextCompat.getColor(context, R.color.text_primary)
+        val gray = ContextCompat.getColor(context, R.color.text_secondary)
+        val gold = ContextCompat.getColor(context, R.color.accent_warm)
+
+        if (!loadAsSecondary) {
+            binding.btnTargetPrimary.setBackgroundResource(R.drawable.btn_tab_active)
+            binding.btnTargetPrimary.setTextColor(white)
+            binding.btnTargetPrimary.setTypeface(null, Typeface.BOLD)
+            binding.btnTargetPrimary.text = "✓ Nạp Sub 1 (Chính • AI đọc)"
+
+            binding.btnTargetSecondary.setBackgroundResource(R.drawable.btn_focus_bg)
+            binding.btnTargetSecondary.setTextColor(gold)
+            binding.btnTargetSecondary.setTypeface(null, Typeface.NORMAL)
+            binding.btnTargetSecondary.text = "Nạp Sub 2 (Song ngữ)"
+        } else {
+            binding.btnTargetPrimary.setBackgroundResource(R.drawable.btn_focus_bg)
+            binding.btnTargetPrimary.setTextColor(gray)
+            binding.btnTargetPrimary.setTypeface(null, Typeface.NORMAL)
+            binding.btnTargetPrimary.text = "Nạp Sub 1 (Chính • AI đọc)"
+
+            binding.btnTargetSecondary.setBackgroundResource(R.drawable.btn_tab_active)
+            binding.btnTargetSecondary.setTextColor(gold)
+            binding.btnTargetSecondary.setTypeface(null, Typeface.BOLD)
+            binding.btnTargetSecondary.text = "✓ Nạp Sub 2 (Song ngữ)"
         }
     }
 
@@ -313,7 +353,7 @@ class SubtitleSearchDialog(
             }
 
             saveInputsToState()
-            onSubtitleLoaded(rawText, "${result.language} - ${result.title}")
+            onSubtitleLoaded(rawText, "${result.language} - ${result.title}", loadAsSecondary)
             dismiss()
         }
     }

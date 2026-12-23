@@ -40,6 +40,33 @@
             android:textSize="13sp"
             android:textStyle="bold" />
 
+        <!-- Dual / Bilingual subtitle toggle -->
+        <Button
+            android:id="@+id/btnToggleDualSub"
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/btn_focus_bg"
+            android:focusable="true"
+            android:text="Song ngữ (2 phụ đề): BẬT"
+            android:textAllCaps="false"
+            android:textColor="@color/accent"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <!-- Swap primary/secondary order -->
+        <Button
+            android:id="@+id/btnSwapDualOrder"
+            android:layout_width="match_parent"
+            android:layout_height="36dp"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/btn_focus_bg"
+            android:focusable="true"
+            android:text="Thứ tự: Sub 1 (Trắng) trên / Sub 2 (Vàng) dưới"
+            android:textAllCaps="false"
+            android:textColor="@color/accent_warm"
+            android:textSize="11sp" />
+
         <!-- Subtitle text size -->
         <LinearLayout
             android:layout_width="match_parent"
