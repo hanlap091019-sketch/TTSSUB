@@ -441,11 +441,19 @@ class PlayerActivity : AppCompatActivity() {
             u.contains(".m3u8") || u.contains(".mp4") || u.contains(".mkv") || u.contains(".mpd")
         }
         return if (mirrors.isNotEmpty() && (hasZeroDurationInf || pointsToStreams)) {
-            mirrors
+            mirrors.sortedBy { if (isInternalRelayUrl(it.url)) 1 else 0 }
         } else {
             emptyList()
         }
     }
+
+    private fun isInternalRelayHost(uri: Uri): Boolean {
+        val host = uri.host?.lowercase(Locale.US) ?: return false
+        return host.endsWith(".internal") || host == "localhost.localdomain"
+    }
+
+    private fun isInternalRelayUrl(url: String): Boolean =
+        runCatching { isInternalRelayHost(Uri.parse(url)) }.getOrDefault(false)
 
     private fun playMirrorAt(index: Int) {
         if (index !in mirrorList.indices) return
@@ -776,7 +784,18 @@ class PlayerActivity : AppCompatActivity() {
         val failedSubUrl = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.dataSpec?.uri?.toString()
         val targetProbeUrl = failedSubUrl ?: uri.toString()
 
+        val isInternalHost = isInternalRelayHost(uri) ||
+            causeMsg.contains(".internal", ignoreCase = true) ||
+            (failedSubUrl?.contains(".internal", ignoreCase = true) == true)
+
         var latestLogText = buildString {
+            if (isInternalHost) {
+                append("⚠ Đây là link nội bộ riêng của CloudStream (")
+                append(uri.host ?: "relay.internal")
+                append(").\n")
+                append("Mọi trình phát ngoài (SubDub, VLC, MX, Just Player...) đều không thể giải mã domain ảo '.internal' này.\n\n")
+                append("→ Cách khắc phục: Chọn Server khác (HLS/m3u8/mp4) trong CloudStream, hoặc xem riêng nguồn Hydrax/Abyss này bằng trình phát mặc định của CloudStream.\n\n")
+            }
             append("Mã lỗi: $codeName (${error.errorCode})\n")
             if (causeName.isNotBlank() || causeMsg.isNotBlank()) {
                 append("Chi tiết: $causeName: $causeMsg\n")
@@ -785,13 +804,13 @@ class PlayerActivity : AppCompatActivity() {
             if (!failedSubUrl.isNullOrBlank() && failedSubUrl != uri.toString()) {
                 append("Link con lỗi: ${failedSubUrl.take(180)}\n")
             }
-            if (targetProbeUrl.startsWith("http")) {
+            if (!isInternalHost && targetProbeUrl.startsWith("http")) {
                 append("Đang kiểm tra phản hồi server...")
             }
         }
 
         val builder = AlertDialog.Builder(this)
-            .setTitle("Không phát được video")
+            .setTitle(if (isInternalHost) "Nguồn nội bộ CloudStream" else "Không phát được video")
             .setMessage(latestLogText)
             .setNeutralButton("Copy lỗi") { _, _ ->
                 val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -804,7 +823,7 @@ class PlayerActivity : AppCompatActivity() {
             builder.setPositiveButton("Đổi Server") { _, _ ->
                 showMirrorPickerDialog()
             }
-        } else {
+        } else if (!isInternalHost) {
             builder.setPositiveButton("Thử HLS") { _, _ ->
                 initPlayer(uri, currentHeaders, forcedMimeType = MimeTypes.APPLICATION_M3U8)
             }
@@ -813,7 +832,7 @@ class PlayerActivity : AppCompatActivity() {
         val dialog = builder.create()
         dialog.show()
 
-        if (targetProbeUrl.startsWith("http")) {
+        if (!isInternalHost && targetProbeUrl.startsWith("http")) {
             lifecycleScope.launch {
                 val probe = probeStreamUrl(targetProbeUrl, headers, userAgent)
                 latestLogText = buildString {

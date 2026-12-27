@@ -425,9 +425,10 @@ class EdgeTtsClient(
 
             val timestamp = formatJsTimestamp()
             val fullVoiceName = toFullEdgeVoiceName(voice)
+            val ssmlLang = toSsmlLang(voice)
             val rateStr = if (ratePercent >= 0) "+${ratePercent}%" else "${ratePercent}%"
             val escapedText = escapeXml(clean)
-            val ssml = "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='en-US'>" +
+            val ssml = "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='$ssmlLang'>" +
                 "<voice name='$fullVoiceName'>" +
                 "<prosody pitch='+0Hz' rate='$rateStr' volume='+0%'>$escapedText</prosody>" +
                 "</voice></speak>"
@@ -710,6 +711,17 @@ class EdgeTtsClient(
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " +
                 "Chrome/${EdgeTtsDrm.CHROMIUM_MAJOR_VERSION}.0.0.0 Safari/537.36 " +
                 "Edg/${EdgeTtsDrm.CHROMIUM_MAJOR_VERSION}.0.0.0"
+
+        /**
+         * Extracts the BCP-47 locale tag (e.g. "vi-VN", "en-US", "ja-JP") from a voice ID
+         * so SSML xml:lang matches the chosen voice instead of forcing en-US.
+         */
+        internal fun toSsmlLang(voice: String): String {
+            val m = Regex("""^([a-z]{2,}(?:-[A-Z][a-z]{3})?-[A-Z]{2,})-""").find(voice.trim())
+            if (m != null) return m.groupValues[1]
+            val fullMatch = Regex("""\(([a-z]{2,}(?:-[A-Z][a-z]{3})?-[A-Z]{2,})(?:-[A-Za-z]+)?,""").find(voice)
+            return fullMatch?.groupValues?.get(1) ?: "vi-VN"
+        }
 
         /**
          * Converts short voice ID like "vi-VN-HoaiMyNeural" to the full format expected by Microsoft Edge:
