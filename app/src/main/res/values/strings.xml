@@ -142,4 +142,19 @@
     <string name="btn_save_settings">Save Settings</string>
     <string name="sample_tts_en">Hello! SubDub Player AI voice is working smoothly.</string>
     <string name="sample_tts_vi">Xin chào, giọng đọc tiếng Việt đang hoạt động rất mượt mà.</string>
+
+    <!-- In-App Updater -->
+    <string name="btn_check_update">⬇ Update</string>
+    <string name="update_dialog_title">App Update</string>
+    <string name="update_checking">Checking GitHub Releases for a newer version…</string>
+    <string name="update_up_to_date">You are already on the latest version (v%1$s, code %2$d).</string>
+    <string name="update_available_title">Update Available (%1$s)</string>
+    <string name="update_available_msg">New version: v%1$s (current: v%2$s) • Size: %3$s</string>
+    <string name="update_btn_download">Download &amp; Install</string>
+    <string name="update_downloading_title">Downloading %1$s</string>
+    <string name="update_downloading">Downloading update APK… %1$d%%</string>
+    <string name="update_error">Update failed: %1$s</string>
+    <string name="update_perm_title">Allow App Installs</string>
+    <string name="update_perm_msg">Please allow SubDub Player to install unknown apps, then tap Update again.</string>
+    <string name="update_perm_btn">Open Settings</string>
 </resources>

@@ -12,8 +12,10 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.LocaleListCompat
+import androidx.lifecycle.lifecycleScope
 import com.subdub.player.BuildConfig
 import com.subdub.player.R
+import com.subdub.player.data.AppUpdater
 import com.subdub.player.data.PrefsManager
 import com.subdub.player.data.WatchHistoryItem
 import com.subdub.player.databinding.ActivityMainBinding
@@ -59,6 +61,10 @@ class MainActivity : AppCompatActivity() {
 
         if (prefs.lastUrl.isNotBlank()) {
             binding.etStreamUrl.setText(prefs.lastUrl)
+        }
+
+        binding.btnCheckUpdate.setOnClickListener {
+            AppUpdater.checkForUpdates(this, lifecycleScope, showUpToDate = true)
         }
 
         binding.btnAppLanguage.setOnClickListener {
