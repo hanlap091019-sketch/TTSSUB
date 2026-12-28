@@ -98,6 +98,16 @@
                 <data android:mimeType="audio/x-mpegurl" />
             </intent-filter>
 
+            <!-- 2b) Local content/file URIs sent with wildcard */* MIME type -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+
             <!-- 3) HTTP(S)/FTP/SMB streams with MIME types (no android:host for Android 12+ compatibility) -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -155,6 +165,15 @@
                 <data android:scheme="http" />
                 <data android:host="127.0.0.1" />
                 <data android:host="localhost" />
+            </intent-filter>
+
+            <!-- 5b) HTTP(S) stream URLs with NO MIME type and NO file extension (e.g. Debrid/addon proxy URLs on TV) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
             </intent-filter>
 
             <!-- 6) Direct HTTP(S)/FTP/file video URLs without explicit MIME type (host=* + multi-dot patterns for Android glob bug) -->
