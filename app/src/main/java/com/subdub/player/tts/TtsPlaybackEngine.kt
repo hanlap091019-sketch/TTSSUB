@@ -18,6 +18,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import java.io.FileInputStream
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -40,11 +41,13 @@ class TtsPlaybackEngine(
     private val onDuckChanged: (Boolean) -> Unit,
     private val onStatusMessage: (String) -> Unit
 ) {
+    private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val edgeClient = EdgeTtsClient(context.cacheDir)
     private var systemTts: TextToSpeech? = null
     private var systemTtsReady = false
     private var systemEngineLabel = "TTS máy"
+    private var warnedZeroVolume = false
 
     private var mediaPlayer: MediaPlayer? = null
     private var speakJob: Job? = null
@@ -168,6 +171,7 @@ class TtsPlaybackEngine(
     private fun applySystemVoice() {
         val tts = systemTts ?: return
         if (!systemTtsReady) return
+        SystemTtsHelper.applyPlaybackAudioAttributes(tts)
         val desiredName = prefs.systemTtsVoice
         if (desiredName.isNotBlank()) {
             val matched = runCatching {
@@ -178,10 +182,8 @@ class TtsPlaybackEngine(
                 return
             }
         }
-        val res = tts.setLanguage(Locale("vi", "VN"))
-        if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
-            tts.language = Locale.getDefault()
-        }
+        val prefLang = prefs.preferredSubLanguages.substringBefore(",").lowercase(Locale.US).ifBlank { "vi" }
+        SystemTtsHelper.applyBestAvailableLanguage(tts, prefLang)
     }
 
     fun reset() {
@@ -392,6 +394,11 @@ class TtsPlaybackEngine(
     }
 
     private fun announceOnce(engineLabel: String) {
+        if (!warnedZeroVolume && SystemTtsHelper.getMediaVolumePercent(appContext) == 0) {
+            warnedZeroVolume = true
+            onStatusMessage("⚠ Âm lượng TV/Media đang ở mức 0% — hãy tăng volume!")
+            return
+        }
         if (!announcedSpeaking) {
             announcedSpeaking = true
             onStatusMessage("🔊 AI đang đọc ($engineLabel)")
@@ -410,10 +417,12 @@ class TtsPlaybackEngine(
                     setAudioAttributes(
                         AudioAttributes.Builder()
                             .setUsage(AudioAttributes.USAGE_MEDIA)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                             .build()
                     )
-                    setDataSource(file.absolutePath)
+                    FileInputStream(file).use { fis ->
+                        setDataSource(fis.fd)
+                    }
                     prepare()
                     setVolume(1.0f, 1.0f)
 
@@ -514,7 +523,17 @@ class TtsPlaybackEngine(
 
         tts.setSpeechRate(finalRate)
         val queueMode = if (useQueueAdd) TextToSpeech.QUEUE_ADD else TextToSpeech.QUEUE_FLUSH
-        tts.speak(text, queueMode, null, utteranceId)
+        val res = runCatching {
+            tts.speak(text, queueMode, SystemTtsHelper.buildSpeakParams(), utteranceId)
+        }.getOrDefault(TextToSpeech.ERROR)
+        if (res != TextToSpeech.SUCCESS) {
+            utteranceMetrics.remove(utteranceId)
+            if (activeSystemUtteranceId == utteranceId) {
+                activeSystemUtteranceId = null
+                activeSystemEstimatedEndMs = 0L
+            }
+            onStatusMessage("Lỗi $systemEngineLabel: speak()=$res — kiểm tra gói giọng trong Cài đặt TTS TV")
+        }
     }
 
     private data class SpeechStats(val wordCount: Int, val pauseMs: Long)

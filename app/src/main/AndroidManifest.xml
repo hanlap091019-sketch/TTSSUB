@@ -66,6 +66,7 @@
                 <data android:mimeType="video/*" />
                 <data android:mimeType="application/mp4" />
                 <data android:mimeType="application/x-matroska" />
+                <data android:mimeType="application/x-mkv" />
                 <data android:mimeType="application/vnd.apple.mpegurl" />
                 <data android:mimeType="application/x-mpegurl" />
                 <data android:mimeType="application/x-mpegURL" />
@@ -86,6 +87,7 @@
                 <data android:mimeType="video/*" />
                 <data android:mimeType="application/mp4" />
                 <data android:mimeType="application/x-matroska" />
+                <data android:mimeType="application/x-mkv" />
                 <data android:mimeType="application/vnd.apple.mpegurl" />
                 <data android:mimeType="application/x-mpegurl" />
                 <data android:mimeType="application/x-mpegURL" />
@@ -107,6 +109,7 @@
                 <data android:mimeType="video/*" />
                 <data android:mimeType="application/mp4" />
                 <data android:mimeType="application/x-matroska" />
+                <data android:mimeType="application/x-mkv" />
                 <data android:mimeType="application/vnd.apple.mpegurl" />
                 <data android:mimeType="application/x-mpegurl" />
                 <data android:mimeType="application/x-mpegURL" />
@@ -185,6 +188,7 @@
                 <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\.m3u8*" />
                 <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\.m3u8*" />
                 <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\.m3u8*" />
+                <data android:pathPattern=".*\\.m3u8.*" />
 
                 <data android:pathPattern=".*\\.mpd" />
                 <data android:pathPattern=".*\\..*\\.mpd" />
@@ -224,6 +228,34 @@
 
                 <data android:pathPattern=".*\\.strm" />
                 <data android:pathPattern=".*\\..*\\.strm" />
+            </intent-filter>
+
+            <!-- 6b) Suffix matcher for Android 12+ (API 31+) TV/Box devices (bypasses multi-dot pathPattern quirks) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+                <data android:scheme="ftp" />
+                <data android:scheme="file" />
+                <data android:scheme="content" />
+                <data android:host="*" />
+                <data android:pathSuffix=".mkv" />
+                <data android:pathSuffix=".MKV" />
+                <data android:pathSuffix=".mp4" />
+                <data android:pathSuffix=".MP4" />
+                <data android:pathSuffix=".m3u8" />
+                <data android:pathSuffix=".M3U8" />
+                <data android:pathSuffix=".mpd" />
+                <data android:pathSuffix=".webm" />
+                <data android:pathSuffix=".avi" />
+                <data android:pathSuffix=".mov" />
+                <data android:pathSuffix=".m4v" />
+                <data android:pathSuffix=".ts" />
+                <data android:pathSuffix=".flv" />
+                <data android:pathSuffix=".wmv" />
+                <data android:pathSuffix=".strm" />
             </intent-filter>
 
             <!-- 7) Share stream URL or video file directly to SubDub Player -->

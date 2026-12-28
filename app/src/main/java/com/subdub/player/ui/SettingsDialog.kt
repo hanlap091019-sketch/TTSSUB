@@ -9,6 +9,7 @@ import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.view.WindowManager
 import android.widget.SeekBar
 import androidx.appcompat.app.AlertDialog
@@ -26,6 +27,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.FileInputStream
 import java.util.Locale
 import java.util.UUID
 
@@ -201,23 +203,36 @@ class SettingsDialog(
                 }
                 binding.btnTestVoice.isEnabled = true
                 if (file != null && file.exists()) {
-                    binding.tvTestVoiceStatus.text = "OK! Playing $label..."
+                    val volPct = SystemTtsHelper.getMediaVolumePercent(context)
+                    binding.tvTestVoiceStatus.text = if (volPct == 0) {
+                        "⚠ Media volume is 0%! Increase TV volume."
+                    } else {
+                        "OK! Playing $label (vol $volPct%)..."
+                    }
                     runCatching {
                         testPlayer?.release()
                         testPlayer = MediaPlayer().apply {
                             setAudioAttributes(
                                 AudioAttributes.Builder()
                                     .setUsage(AudioAttributes.USAGE_MEDIA)
-                                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                                     .build()
                             )
-                            setDataSource(file.absolutePath)
+                            FileInputStream(file).use { fis ->
+                                setDataSource(fis.fd)
+                            }
                             prepare()
                             setVolume(1.0f, 1.0f)
                             setOnCompletionListener {
                                 it.release()
                                 if (testPlayer === it) testPlayer = null
-                                binding.tvTestVoiceStatus.text = "✓ $label OK!"
+                                binding.tvTestVoiceStatus.text = "✓ $label OK! (vol $volPct%)"
+                            }
+                            setOnErrorListener { player, what, extra ->
+                                player.release()
+                                if (testPlayer === player) testPlayer = null
+                                binding.tvTestVoiceStatus.text = "Audio error ($what/$extra) — $label"
+                                true
                             }
                             start()
                         }
@@ -393,6 +408,45 @@ class SettingsDialog(
             previewEngineLabel = engineLabel
             previewSystemTtsReady = success
 
+            if (success) {
+                SystemTtsHelper.applyPlaybackAudioAttributes(tts)
+                tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) {
+                        binding.root.post {
+                            if (isShowing) {
+                                val vol = SystemTtsHelper.getMediaVolumePercent(context)
+                                binding.tvTestVoiceStatus.text = "🔊 Speaking via $previewEngineLabel (vol $vol%)..."
+                            }
+                        }
+                    }
+
+                    override fun onDone(utteranceId: String?) {
+                        binding.root.post {
+                            if (isShowing) {
+                                binding.tvTestVoiceStatus.text = "✓ $previewEngineLabel OK!"
+                            }
+                        }
+                    }
+
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) {
+                        binding.root.post {
+                            if (isShowing) {
+                                binding.tvTestVoiceStatus.text = "Error: $previewEngineLabel failed — check TTS voice data."
+                            }
+                        }
+                    }
+
+                    override fun onError(utteranceId: String?, errorCode: Int) {
+                        binding.root.post {
+                            if (isShowing) {
+                                binding.tvTestVoiceStatus.text = "Error ($errorCode): $previewEngineLabel failed — check TTS Settings."
+                            }
+                        }
+                    }
+                })
+            }
+
             binding.root.post {
                 if (!isShowing) return@post
                 refreshSystemVoiceList(announceStatus = true)
@@ -435,10 +489,13 @@ class SettingsDialog(
 
         updateSystemVoiceButtonLabel(voices.size)
         if (announceStatus) {
+            val volPct = SystemTtsHelper.getMediaVolumePercent(context)
+            val engines = SystemTtsHelper.getInstalledEnginesLabel(tts)
             binding.tvTestVoiceStatus.text = when {
-                !previewSystemTtsReady -> "$previewEngineLabel not ready — open Android TTS Settings."
-                voices.isEmpty() -> "$previewEngineLabel: no installed voices found."
-                else -> "$previewEngineLabel: ${voices.size} voices ready."
+                !previewSystemTtsReady -> "$previewEngineLabel not ready (engines: $engines) — open Android TTS Settings."
+                voices.isEmpty() -> "$previewEngineLabel: 0 voices installed (engines: $engines, vol $volPct%)."
+                volPct == 0 -> "⚠ Media vol is 0%! $previewEngineLabel: ${voices.size} voices ready."
+                else -> "$previewEngineLabel: ${voices.size} voices ready (vol $volPct%)."
             }
         }
     }
@@ -453,7 +510,8 @@ class SettingsDialog(
     private fun openSystemVoicePickerDialog() {
         refreshSystemVoiceList(announceStatus = false)
         if (!previewSystemTtsReady || systemVoices.size <= 1) {
-            binding.tvTestVoiceStatus.text = "$previewEngineLabel: open Android TTS Settings to install voice data."
+            val engines = SystemTtsHelper.getInstalledEnginesLabel(previewSystemTts)
+            binding.tvTestVoiceStatus.text = "$previewEngineLabel: no voices found (engines: $engines). Open Android TTS Settings."
             return
         }
 
@@ -483,9 +541,14 @@ class SettingsDialog(
     private fun speakSystemTtsSample(voiceName: String, text: String) {
         val tts = previewSystemTts
         if (tts == null || !previewSystemTtsReady) {
-            binding.tvTestVoiceStatus.text = "Device TTS not ready."
+            binding.tvTestVoiceStatus.text = "Device TTS not ready — open Android TTS Settings."
             return
         }
+        val volPct = SystemTtsHelper.getMediaVolumePercent(context)
+        if (volPct == 0) {
+            binding.tvTestVoiceStatus.text = "⚠ Media volume is 0%! Increase TV volume."
+        }
+        SystemTtsHelper.applyPlaybackAudioAttributes(tts)
         val matched = if (voiceName.isNotBlank()) {
             runCatching { tts.voices?.firstOrNull { it.name == voiceName } }.getOrNull()
         } else {
@@ -494,12 +557,23 @@ class SettingsDialog(
         if (matched != null) {
             tts.voice = matched
         } else {
-            tts.setLanguage(Locale.getDefault())
+            val primaryLang = selectedSubLangs.substringBefore(",").lowercase(Locale.US).ifBlank { "vi" }
+            val okLang = SystemTtsHelper.applyBestAvailableLanguage(tts, primaryLang)
+            if (!okLang) {
+                binding.tvTestVoiceStatus.text = "Error: $previewEngineLabel has no voice data installed."
+                return
+            }
         }
         tts.setSpeechRate(0.75f + binding.seekRate.progress / 100f)
-        tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, UUID.randomUUID().toString())
-        val label = systemVoices.firstOrNull { it.name == voiceName }?.label ?: "$previewEngineLabel"
-        binding.tvTestVoiceStatus.text = "🔊 $label"
+        val res = runCatching {
+            tts.speak(text, TextToSpeech.QUEUE_FLUSH, SystemTtsHelper.buildSpeakParams(), UUID.randomUUID().toString())
+        }.getOrDefault(TextToSpeech.ERROR)
+        val label = systemVoices.firstOrNull { it.name == voiceName }?.label ?: previewEngineLabel
+        if (res != TextToSpeech.SUCCESS) {
+            binding.tvTestVoiceStatus.text = "Error: speak()=$res ($label) — check TV TTS Settings."
+        } else if (volPct > 0) {
+            binding.tvTestVoiceStatus.text = "Testing $label (vol $volPct%)..."
+        }
     }
 
     private fun loadPrefsIntoUi() {
