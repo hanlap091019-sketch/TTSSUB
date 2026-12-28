@@ -72,6 +72,7 @@
                 <data android:mimeType="application/x-mpegURL" />
                 <data android:mimeType="application/mpegurl" />
                 <data android:mimeType="application/dash+xml" />
+                <data android:mimeType="application/octet-stream" />
                 <data android:mimeType="application/sdp" />
                 <data android:mimeType="application/vnd.rn-realmedia" />
                 <data android:mimeType="audio/x-mpegurl" />
@@ -118,6 +119,18 @@
                 <data android:mimeType="application/octet-stream" />
                 <data android:mimeType="application/sdp" />
                 <data android:mimeType="audio/x-mpegurl" />
+            </intent-filter>
+
+            <!-- 3b) HTTP(S)/FTP/SMB streams sent with wildcard */* MIME type (used by Stremio/Nuvio/nPlayer-compatible choosers) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+                <data android:scheme="ftp" />
+                <data android:scheme="smb" />
+                <data android:mimeType="*/*" />
             </intent-filter>
 
             <!-- 4) Streaming media protocols without MIME type -->
