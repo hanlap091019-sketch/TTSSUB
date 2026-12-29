@@ -6,9 +6,12 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
+import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleCoroutineScope
@@ -79,6 +82,7 @@ class SubtitleSearchDialog(
 
         window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
             setLayout(
                 (context.resources.displayMetrics.widthPixels * 0.88f).toInt().coerceIn(360, 820),
                 WindowManager.LayoutParams.WRAP_CONTENT
@@ -87,6 +91,48 @@ class SubtitleSearchDialog(
 
         binding.rvResults.layoutManager = LinearLayoutManager(context)
         binding.rvResults.adapter = adapter
+
+        // Strict TV keyboard flow: Title -> Season -> Episode -> Search (never jump to Gemini!)
+        binding.etSearchQuery.setOnEditorActionListener { _, actionId, event ->
+            val isNextOrEnter = actionId == EditorInfo.IME_ACTION_NEXT ||
+                actionId == EditorInfo.IME_ACTION_DONE ||
+                actionId == EditorInfo.IME_ACTION_SEARCH ||
+                (event?.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_ENTER)
+            if (isNextOrEnter) {
+                binding.etSeason.requestFocus()
+                binding.etSeason.selectAll()
+                true
+            } else {
+                false
+            }
+        }
+        binding.etSeason.setOnEditorActionListener { _, actionId, event ->
+            val isNextOrEnter = actionId == EditorInfo.IME_ACTION_NEXT ||
+                actionId == EditorInfo.IME_ACTION_DONE ||
+                actionId == EditorInfo.IME_ACTION_SEARCH ||
+                (event?.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_ENTER)
+            if (isNextOrEnter) {
+                binding.etEpisode.requestFocus()
+                binding.etEpisode.selectAll()
+                true
+            } else {
+                false
+            }
+        }
+        binding.etEpisode.setOnEditorActionListener { _, actionId, event ->
+            val isGoOrEnter = actionId == EditorInfo.IME_ACTION_SEARCH ||
+                actionId == EditorInfo.IME_ACTION_DONE ||
+                actionId == EditorInfo.IME_ACTION_GO ||
+                (event?.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_ENTER)
+            if (isGoOrEnter) {
+                hideSoftKeyboard()
+                binding.btnDoSearch.requestFocus()
+                triggerSearchFromInputs()
+                true
+            } else {
+                false
+            }
+        }
 
         binding.btnTargetPrimary.setOnClickListener {
             loadAsSecondary = false
@@ -126,6 +172,15 @@ class SubtitleSearchDialog(
             }
         }
 
+        // Start TV remote focus cleanly on Search button (if query exists) or Title box (never on Gemini!)
+        binding.root.post {
+            if (binding.etSearchQuery.text.isNullOrBlank()) {
+                binding.etSearchQuery.requestFocus()
+            } else {
+                binding.btnDoSearch.requestFocus()
+            }
+        }
+
         binding.btnCloseSearch.setOnClickListener {
             saveInputsToState()
             dismiss()
@@ -136,12 +191,25 @@ class SubtitleSearchDialog(
             dismiss()
         }
         binding.btnDoSearch.setOnClickListener {
-            saveInputsToState()
-            performSearch(
-                binding.etSearchQuery.text.toString(),
-                binding.etSeason.text.toString().toIntOrNull(),
-                binding.etEpisode.text.toString().toIntOrNull()
-            )
+            hideSoftKeyboard()
+            triggerSearchFromInputs()
+        }
+    }
+
+    private fun triggerSearchFromInputs() {
+        saveInputsToState()
+        performSearch(
+            binding.etSearchQuery.text.toString(),
+            binding.etSeason.text.toString().toIntOrNull(),
+            binding.etEpisode.text.toString().toIntOrNull()
+        )
+    }
+
+    private fun hideSoftKeyboard() {
+        runCatching {
+            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            val token = currentFocus?.windowToken ?: binding.root.windowToken
+            imm?.hideSoftInputFromWindow(token, 0)
         }
     }
 

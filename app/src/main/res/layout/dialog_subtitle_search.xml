@@ -14,99 +14,96 @@
         android:textSize="15sp"
         android:textStyle="bold" />
 
+    <!-- Row 1: Title -> Season (S) -> Episode (E) -> Search (strict left/right D-pad navigation!) -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="10dp"
+        android:gravity="center_vertical"
         android:orientation="horizontal">
 
         <EditText
             android:id="@+id/etSearchQuery"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="44dp"
             android:layout_weight="1"
             android:background="@drawable/input_bg"
             android:hint="@string/search_query_hint"
+            android:imeOptions="actionNext|flagNoExtractUi"
             android:inputType="text"
-            android:padding="10dp"
+            android:nextFocusDown="@id/btnTargetPrimary"
+            android:nextFocusForward="@id/etSeason"
+            android:nextFocusRight="@id/etSeason"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
             android:singleLine="true"
             android:textColor="@color/text_primary"
-            android:textColorHint="@color/text_secondary" />
+            android:textColorHint="@color/text_secondary"
+            android:textSize="13sp" />
 
         <EditText
             android:id="@+id/etSeason"
-            android:layout_width="50dp"
-            android:layout_height="wrap_content"
+            android:layout_width="62dp"
+            android:layout_height="44dp"
             android:layout_marginStart="6dp"
             android:background="@drawable/input_bg"
             android:gravity="center"
             android:hint="S"
+            android:imeOptions="actionNext|flagNoExtractUi"
             android:inputType="number"
-            android:padding="10dp"
+            android:nextFocusDown="@id/btnTargetPrimary"
+            android:nextFocusForward="@id/etEpisode"
+            android:nextFocusLeft="@id/etSearchQuery"
+            android:nextFocusRight="@id/etEpisode"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
             android:singleLine="true"
             android:textColor="@color/text_primary"
-            android:textColorHint="@color/text_secondary" />
+            android:textColorHint="@color/text_secondary"
+            android:textSize="13sp" />
 
         <EditText
             android:id="@+id/etEpisode"
-            android:layout_width="50dp"
-            android:layout_height="wrap_content"
+            android:layout_width="62dp"
+            android:layout_height="44dp"
             android:layout_marginStart="6dp"
             android:background="@drawable/input_bg"
             android:gravity="center"
             android:hint="E"
+            android:imeOptions="actionSearch|flagNoExtractUi"
             android:inputType="number"
-            android:padding="10dp"
+            android:nextFocusDown="@id/btnTargetSecondary"
+            android:nextFocusForward="@id/btnDoSearch"
+            android:nextFocusLeft="@id/etSeason"
+            android:nextFocusRight="@id/btnDoSearch"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
             android:singleLine="true"
             android:textColor="@color/text_primary"
-            android:textColorHint="@color/text_secondary" />
+            android:textColorHint="@color/text_secondary"
+            android:textSize="13sp" />
 
         <Button
             android:id="@+id/btnDoSearch"
             android:layout_width="wrap_content"
-            android:layout_height="42dp"
+            android:layout_height="44dp"
             android:layout_marginStart="6dp"
             android:background="@drawable/btn_focus_bg"
             android:focusable="true"
-            android:minWidth="56dp"
+            android:minWidth="68dp"
+            android:nextFocusDown="@id/btnTargetSecondary"
+            android:nextFocusForward="@id/btnTargetPrimary"
+            android:nextFocusLeft="@id/etEpisode"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
             android:text="@string/btn_search"
             android:textAllCaps="false"
             android:textColor="@color/accent"
+            android:textSize="13sp"
             android:textStyle="bold" />
     </LinearLayout>
 
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:orientation="horizontal">
-
-        <Button
-            android:id="@+id/btnTranslateCurrent"
-            android:layout_width="0dp"
-            android:layout_height="36dp"
-            android:layout_weight="1"
-            android:background="@drawable/btn_focus_bg"
-            android:focusable="true"
-            android:text="@string/btn_translate_gemini"
-            android:textAllCaps="false"
-            android:textColor="@color/accent_warm"
-            android:textSize="11sp" />
-
-        <Button
-            android:id="@+id/btnCloseSearch"
-            android:layout_width="wrap_content"
-            android:layout_height="36dp"
-            android:layout_marginStart="8dp"
-            android:background="@drawable/btn_focus_bg"
-            android:focusable="true"
-            android:text="@string/btn_close"
-            android:textAllCaps="false"
-            android:textColor="@color/text_primary"
-            android:textSize="11sp" />
-    </LinearLayout>
-
-    <!-- Target slot selector: Primary (Sub 1) vs Bilingual Secondary (Sub 2) -->
+    <!-- Row 2: Target slot selector: Primary (Sub 1) vs Bilingual Secondary (Sub 2) -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -116,10 +113,13 @@
         <Button
             android:id="@+id/btnTargetPrimary"
             android:layout_width="0dp"
-            android:layout_height="34dp"
+            android:layout_height="36dp"
             android:layout_weight="1"
             android:background="@drawable/btn_tab_active"
             android:focusable="true"
+            android:nextFocusDown="@id/btnTabAll"
+            android:nextFocusRight="@id/btnTargetSecondary"
+            android:nextFocusUp="@id/etSearchQuery"
             android:text="@string/target_primary_checked"
             android:textAllCaps="false"
             android:textColor="@color/text_primary"
@@ -129,22 +129,27 @@
         <Button
             android:id="@+id/btnTargetSecondary"
             android:layout_width="0dp"
-            android:layout_height="34dp"
+            android:layout_height="36dp"
             android:layout_marginStart="6dp"
             android:layout_weight="1"
             android:background="@drawable/btn_focus_bg"
             android:focusable="true"
+            android:nextFocusDown="@id/btnTabSubDl"
+            android:nextFocusLeft="@id/btnTargetPrimary"
+            android:nextFocusUp="@id/btnDoSearch"
             android:text="@string/target_secondary"
             android:textAllCaps="false"
             android:textColor="@color/accent_warm"
             android:textSize="11sp" />
     </LinearLayout>
 
-    <!-- Per-source tabs -->
+    <!-- Row 3: Per-source tabs -->
     <HorizontalScrollView
+        android:id="@+id/hsvTabs"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
+        android:layout_marginTop="8dp"
+        android:fillViewport="true"
         android:scrollbars="none">
 
         <LinearLayout
@@ -159,6 +164,9 @@
                 android:background="@drawable/btn_tab_active"
                 android:focusable="true"
                 android:minWidth="0dp"
+                android:nextFocusDown="@id/rvResults"
+                android:nextFocusRight="@id/btnTabFree"
+                android:nextFocusUp="@id/btnTargetPrimary"
                 android:paddingStart="10dp"
                 android:paddingEnd="10dp"
                 android:text="@string/tab_all"
@@ -175,6 +183,10 @@
                 android:background="@drawable/btn_focus_bg"
                 android:focusable="true"
                 android:minWidth="0dp"
+                android:nextFocusDown="@id/rvResults"
+                android:nextFocusLeft="@id/btnTabAll"
+                android:nextFocusRight="@id/btnTabSubSource"
+                android:nextFocusUp="@id/btnTargetPrimary"
                 android:paddingStart="10dp"
                 android:paddingEnd="10dp"
                 android:text="@string/tab_free"
@@ -190,6 +202,10 @@
                 android:background="@drawable/btn_focus_bg"
                 android:focusable="true"
                 android:minWidth="0dp"
+                android:nextFocusDown="@id/rvResults"
+                android:nextFocusLeft="@id/btnTabFree"
+                android:nextFocusRight="@id/btnTabSubDl"
+                android:nextFocusUp="@id/btnTargetPrimary"
                 android:paddingStart="10dp"
                 android:paddingEnd="10dp"
                 android:text="SubSource"
@@ -205,6 +221,10 @@
                 android:background="@drawable/btn_focus_bg"
                 android:focusable="true"
                 android:minWidth="0dp"
+                android:nextFocusDown="@id/rvResults"
+                android:nextFocusLeft="@id/btnTabSubSource"
+                android:nextFocusRight="@id/btnTabOpenSub"
+                android:nextFocusUp="@id/btnTargetSecondary"
                 android:paddingStart="10dp"
                 android:paddingEnd="10dp"
                 android:text="SubDL"
@@ -220,6 +240,9 @@
                 android:background="@drawable/btn_focus_bg"
                 android:focusable="true"
                 android:minWidth="0dp"
+                android:nextFocusDown="@id/rvResults"
+                android:nextFocusLeft="@id/btnTabSubDl"
+                android:nextFocusUp="@id/btnTargetSecondary"
                 android:paddingStart="10dp"
                 android:paddingEnd="10dp"
                 android:text="OpenSub"
@@ -237,9 +260,47 @@
         android:textColor="@color/text_secondary"
         android:textSize="12sp" />
 
+    <!-- Row 4: Subtitle results list -->
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/rvResults"
         android:layout_width="match_parent"
-        android:layout_height="220dp"
-        android:layout_marginTop="8dp" />
+        android:layout_height="200dp"
+        android:layout_marginTop="6dp"
+        android:descendantFocusability="afterDescendants"
+        android:focusable="false" />
+
+    <!-- Row 5 (Footer): Move Gemini Translate & Close down here so TV D-pad never hits Gemini by accident! -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/btnTranslateCurrent"
+            android:layout_width="0dp"
+            android:layout_height="38dp"
+            android:layout_weight="1"
+            android:background="@drawable/btn_focus_bg"
+            android:focusable="true"
+            android:nextFocusRight="@id/btnCloseSearch"
+            android:text="@string/btn_translate_gemini"
+            android:textAllCaps="false"
+            android:textColor="@color/accent_warm"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/btnCloseSearch"
+            android:layout_width="wrap_content"
+            android:layout_height="38dp"
+            android:layout_marginStart="8dp"
+            android:background="@drawable/btn_focus_bg"
+            android:focusable="true"
+            android:minWidth="84dp"
+            android:nextFocusLeft="@id/btnTranslateCurrent"
+            android:text="@string/btn_close"
+            android:textAllCaps="false"
+            android:textColor="@color/text_primary"
+            android:textSize="12sp" />
+    </LinearLayout>
 </LinearLayout>
