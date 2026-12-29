@@ -99,16 +99,6 @@
                 <data android:mimeType="audio/x-mpegurl" />
             </intent-filter>
 
-            <!-- 2b) Local content/file URIs sent with wildcard */* MIME type -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="content" />
-                <data android:scheme="file" />
-                <data android:mimeType="*/*" />
-            </intent-filter>
-
             <!-- 3) HTTP(S)/FTP/SMB streams with MIME types (no android:host for Android 12+ compatibility) -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -132,16 +122,14 @@
                 <data android:mimeType="audio/x-mpegurl" />
             </intent-filter>
 
-            <!-- 3b) HTTP(S)/FTP/SMB streams sent with wildcard */* MIME type (used by Stremio/Nuvio/nPlayer-compatible choosers) -->
+            <!-- 3b) Minimal HTTP(S) video/* filter (matches Just Player / VLC / nPlayer queries cleanly without hijacking APKs) -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="http" />
                 <data android:scheme="https" />
-                <data android:scheme="ftp" />
-                <data android:scheme="smb" />
-                <data android:mimeType="*/*" />
+                <data android:mimeType="video/*" />
             </intent-filter>
 
             <!-- 4) Streaming media protocols without MIME type -->
