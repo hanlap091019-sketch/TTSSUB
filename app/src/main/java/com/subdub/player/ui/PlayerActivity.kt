@@ -786,15 +786,17 @@ class PlayerActivity : AppCompatActivity() {
 
         val isInternalHost = isInternalRelayHost(uri) ||
             causeMsg.contains(".internal", ignoreCase = true) ||
-            (failedSubUrl?.contains(".internal", ignoreCase = true) == true)
+            causeMsg.contains(".local", ignoreCase = true) ||
+            (failedSubUrl?.contains(".internal", ignoreCase = true) == true) ||
+            (failedSubUrl?.contains(".local", ignoreCase = true) == true)
 
         var latestLogText = buildString {
             if (isInternalHost) {
                 append("⚠ Đây là link nội bộ riêng của CloudStream (")
                 append(uri.host ?: "relay.internal")
                 append(").\n")
-                append("Mọi trình phát ngoài (SubDub, VLC, MX, Just Player...) đều không thể giải mã domain ảo '.internal' này.\n\n")
-                append("→ Cách khắc phục: Chọn Server khác (HLS/m3u8/mp4) trong CloudStream, hoặc xem riêng nguồn Hydrax/Abyss này bằng trình phát mặc định của CloudStream.\n\n")
+                append("Mọi trình phát ngoài (SubDub, VLC, MX, Just Player...) đều không thể giải mã domain ảo '.internal' / '.local' này.\n\n")
+                append("→ Cách khắc phục: Chọn Server khác (HLS/m3u8/mp4 thật) trong CloudStream, hoặc xem riêng nguồn này bằng trình phát mặc định của CloudStream.\n\n")
             }
             append("Mã lỗi: $codeName (${error.errorCode})\n")
             if (causeName.isNotBlank() || causeMsg.isNotBlank()) {
